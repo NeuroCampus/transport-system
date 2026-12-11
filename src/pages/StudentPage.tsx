@@ -1,55 +1,41 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import DashboardNav from '@/components/dashboard-nav';
+import { AppShell } from '@/components/common/AppShell';
+import { StatCard } from '@/components/common/StatCard';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import BusMap from '@/components/bus-map';
 import { useMultiRealtime } from '@/hooks/use-realtime';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  Bus, MapPin, Clock, Battery, QrCode, CheckCircle, AlertTriangle, RefreshCw, Navigation
+} from 'lucide-react';
 import {
   getCurrentUser, fetchBuses, fetchRoutesAndStops, fetchAttendance,
   validateQrCode, markManualAttendance, type UserProfile,
 } from '@/src/lib/api';
-import {
-  Bus, MapPin, Clock, Wifi, WifiOff, Battery, BatteryLow,
-  QrCode, CheckCircle, AlertTriangle, RefreshCw, Navigation,
-  Shield, Radio, ChevronRight, XCircle
-} from 'lucide-react';
-
-interface User { id: number; name: string; email: string; role: string; route_id: number | null; }
-interface BusData {
-  id: number; number: string; driver_name: string; route_name: string; route_color: string;
-  active_trip_id: number | null; trip_status: string; tracking_status: string;
-  current_lat: number | null; current_lng: number | null; current_speed: number;
-  battery_level: number; last_seen: string; trip_start_time: string;
-}
-interface StopData { id: number; name: string; lat: number; lng: number; route_id: number; }
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
-  const diff = Math.floor((Date.now() - new Date(ts + 'Z').getTime()) / 1000);
+  const diff = Math.floor((Date.now() - new Date(ts + (ts.endsWith('Z') ? '' : 'Z')).getTime()) / 1000);
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
-function etaEstimate(bus: BusData): string {
-  if (!bus.active_trip_id) return 'Not running';
-  if (bus.tracking_status === 'disconnected') return 'Signal lost';
-  const speed = bus.current_speed || 20;
-  const minutes = Math.round((2.5 / (speed / 60)));
-  return `~${minutes} min`;
-}
-
 export default function StudentDashboard() {
   const navigate = useNavigate();
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [buses, setBuses] = useState<BusData[]>([]);
-  const [stops, setStops] = useState<StopData[]>([]);
+  const [buses, setBuses] = useState<any[]>([]);
+  const [stops, setStops] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [qrTripId, setQrTripId] = useState<number | null>(null);
+  const [focusBusId, setFocusBusId] = useState<number | null>(null);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInMsg, setCheckInMsg] = useState('');
-  const [selectedBus, setSelectedBus] = useState<number | null>(null);
+
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<'success' | 'error' | null>(null);
@@ -83,12 +69,10 @@ export default function StudentDashboard() {
     if (!user) return;
     setLoading(true);
     fetchData().finally(() => setLoading(false));
-    // 30s fallback poll; Realtime handles instant updates
     const interval = setInterval(fetchData, 30_000);
     return () => clearInterval(interval);
   }, [user, fetchData]);
 
-  // Realtime: refresh on trip/location changes
   useMultiRealtime(
     [{ table: 'trips' }, { table: 'locations', event: 'INSERT' }],
     () => { if (user) fetchData(); },
@@ -143,7 +127,6 @@ export default function StudentDashboard() {
     setCheckingIn(false);
   };
 
-  // Start camera when scanner opens
   useEffect(() => {
     if (!scannerOpen) return;
     let active = true;
@@ -152,7 +135,7 @@ export default function StudentDashboard() {
       .then(stream => {
         if (!active) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
-        if (videoRef.current) { videoRef.current.srcObject = stream; }
+        if (videoRef.current) videoRef.current.srcObject = stream;
         setScanning(true);
         scanIntervalRef.current = setInterval(async () => {
           if (!videoRef.current || !canvasRef.current || scanResult === 'success') return;
@@ -183,7 +166,7 @@ export default function StudentDashboard() {
       if (streamRef.current) { streamRef.current.getTracks().forEach(t => t.stop()); streamRef.current = null; }
       if (scanIntervalRef.current) { clearInterval(scanIntervalRef.current); scanIntervalRef.current = null; }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scannerOpen]);
 
   const handleCheckIn = async (tripId: number) => {
@@ -202,255 +185,222 @@ export default function StudentDashboard() {
     }
   };
 
-  const myBus = buses.find(b => b.id && user?.route_id ? true : false);
-  const activeBuses = buses.filter(b => b.active_trip_id);
-
-  if (loading) return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
-      <div className="text-center space-y-3">
-        <div className="w-12 h-12 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
-        <p className="text-muted-foreground text-sm">Loading your dashboard...</p>
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
+        <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />
       </div>
-    </div>
-  );
+    );
+  }
+
+  const activeBuses = buses.filter(b => b.active_trip_id);
+  const myBus = activeBuses.find(b => b.route_id === user.route_id) ?? activeBuses[0];
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {user && <DashboardNav user={user} />}
-
-      <main className="flex-1 p-4 lg:p-6 max-w-7xl mx-auto w-full space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-foreground" style={{ fontFamily: 'var(--font-space-grotesk)' }}>
-              Welcome back, {user?.name?.split(' ')[0]}
-            </h1>
-            <p className="text-sm text-muted-foreground">Track your bus in real-time</p>
-          </div>
+    <AppShell user={user}>
+      {/* Hero Banner */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300 mb-1">
+            Student Transit Dashboard
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            Hi, {user.name}!
+          </h1>
+          <p className="text-sm text-slate-300 mt-1">
+            {activeBuses.length} active bus{activeBuses.length === 1 ? '' : 'es'} currently live on campus routes
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={openScanner}
+            className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" />
+            Scan Boarding QR
+          </button>
           <button
             onClick={handleRefresh}
             disabled={refreshing}
-            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground border border-border/50 rounded-lg px-3 py-2 hover:bg-muted transition-all"
+            className="bg-white/10 text-white border border-white/20 hover:bg-white/20 rounded-full px-4 py-2.5 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
           </button>
         </div>
+      </div>
 
-        {/* Status Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { label: 'Active Buses', value: activeBuses.length, icon: Bus, color: 'text-primary', bg: 'bg-primary/10' },
-            { label: 'My Route', value: buses.find(b => b.route_name)?.route_name?.split(' ')[0] || 'N/A', icon: Navigation, color: 'text-[#0ea5e9]', bg: 'bg-[#0ea5e9]/10' },
-            { label: 'ETA', value: activeBuses.length ? etaEstimate(activeBuses[0]) : 'N/A', icon: Clock, color: 'text-[#10b981]', bg: 'bg-[#10b981]/10' },
-            { label: 'Trips Today', value: attendance.length, icon: CheckCircle, color: 'text-primary', bg: 'bg-primary/10' },
-          ].map(card => (
-            <div key={card.label} className="bg-card rounded-xl border border-border/50 p-4 flex items-center gap-3">
-              <div className={`w-9 h-9 rounded-lg ${card.bg} flex items-center justify-center shrink-0`}>
-                <card.icon className={`w-4 h-4 ${card.color}`} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-lg font-bold text-foreground leading-none truncate">{card.value}</div>
-                <div className="text-xs text-muted-foreground mt-0.5">{card.label}</div>
-              </div>
+      {checkInMsg && (
+        <div className="px-5 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">
+          {checkInMsg}
+        </div>
+      )}
+
+      {/* Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="Active Buses"
+          value={activeBuses.length}
+          subtitle={`${buses.length} total fleet buses`}
+          variant="primary"
+          icon={<Bus className="w-4 h-4 text-[#0B1437]" />}
+        />
+        <StatCard
+          title="My Route Bus"
+          value={myBus?.number || 'Standby'}
+          subtitle={myBus?.route_name || 'No active trip'}
+          variant="accent"
+          icon={<Navigation className="w-4 h-4 text-sky-900" />}
+        />
+        <StatCard
+          title="My Boardings"
+          value={attendance.length}
+          subtitle="Recorded check-ins"
+          variant="secondary"
+          icon={<CheckCircle className="w-4 h-4 text-indigo-900" />}
+        />
+        <StatCard
+          title="Route Stops"
+          value={stops.length}
+          subtitle="Mapped pickup points"
+          variant="muted"
+          icon={<MapPin className="w-4 h-4 text-slate-800" />}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Live Map */}
+        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Live Bus Tracker</h2>
+              <p className="text-xs text-slate-500">Click any bus on the map or list to inspect telemetry</p>
             </div>
-          ))}
+            <StatusBadge status={activeBuses.length > 0 ? 'active' : 'inactive'} label={`${activeBuses.length} Live`} />
+          </div>
+          <BusMap
+            buses={buses.map(b => ({
+              id: b.id,
+              bus_number: b.number,
+              route_name: b.route_name || 'Route',
+              route_color: b.route_color || '#f59e0b',
+              current_lat: b.current_lat,
+              current_lng: b.current_lng,
+              current_speed: b.current_speed ?? 0,
+              tracking_status: b.tracking_status || 'disconnected',
+              driver_name: b.driver_name || 'N/A',
+              battery_level: b.battery_level,
+              last_seen: b.last_seen,
+            }))}
+            stops={stops}
+            focusBusId={focusBusId}
+            height="h-80"
+          />
         </div>
 
-        {/* Map + Bus List */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Map */}
-          <div className="lg:col-span-2">
-            <div className="bg-card rounded-xl border border-border/50 overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-[#10b981] pulse-dot" />
-                  <span className="text-sm font-semibold text-foreground">Live Map</span>
-                </div>
-                <span className="text-xs text-muted-foreground">Auto-refreshes every 8s</span>
-              </div>
-              <div className="h-72 lg:h-80">
-                <BusMap
-                  buses={buses.map(b => ({
-                    id: b.id, bus_number: b.number, route_name: b.route_name,
-                    route_color: b.route_color, current_lat: b.current_lat,
-                    current_lng: b.current_lng, current_speed: b.current_speed,
-                    tracking_status: b.tracking_status || 'disconnected',
-                    driver_name: b.driver_name,
-                  }))}
-                  stops={stops}
-                  focusBusId={selectedBus}
-                  height="h-full"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Bus List */}
-          <div className="bg-card rounded-xl border border-border/50 flex flex-col">
-            <div className="px-4 py-3 border-b border-border/50">
-              <span className="text-sm font-semibold text-foreground">All Buses</span>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {buses.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground text-sm">No buses found</div>
-              ) : buses.map(bus => (
+        {/* Active Buses + Boarding History */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-3">Active Buses</h2>
+            <div className="space-y-3 max-h-60 overflow-y-auto">
+              {activeBuses.map(b => (
                 <div
-                  key={bus.id}
-                  onClick={() => setSelectedBus(selectedBus === bus.id ? null : bus.id)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                    selectedBus === bus.id ? 'border-primary/50 bg-primary/5' : 'border-border/50 hover:border-border bg-muted/30'
-                  }`}
+                  key={b.id}
+                  onClick={() => setFocusBusId(b.id)}
+                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0B1437]/40 transition-all cursor-pointer flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center justify-between mb-2">
+                  <div>
                     <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full ${
-                        bus.active_trip_id
-                          ? bus.tracking_status === 'connected' ? 'bg-[#10b981] pulse-dot' : 'bg-red-400'
-                          : 'bg-muted-foreground'
-                      }`} />
-                      <span className="font-semibold text-foreground text-sm">{bus.number}</span>
+                      <span className="font-bold text-sm text-slate-900">{b.number}</span>
+                      <StatusBadge status={b.tracking_status || 'connected'} />
                     </div>
-                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
-                      bus.active_trip_id
-                        ? bus.tracking_status === 'connected' ? 'bg-[#10b981]/15 text-[#10b981]' : 'bg-red-400/15 text-red-400'
-                        : 'bg-muted text-muted-foreground'
-                    }`}>
-                      {bus.active_trip_id ? (bus.tracking_status === 'connected' ? 'Live' : 'Offline') : 'Parked'}
-                    </span>
-                  </div>
-                  <div className="text-xs text-muted-foreground space-y-1">
-                    <div className="flex justify-between">
-                      <span>{bus.route_name || 'No Route'}</span>
-                      <span className="text-foreground">{bus.current_speed || 0} km/h</span>
+                    <div className="text-xs text-slate-500 mt-0.5">{b.route_name} · {b.current_speed ?? 0} km/h</div>
+                    <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-1">
+                      <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {timeAgo(b.last_seen)}</span>
+                      <span className="flex items-center gap-1"><Battery className="w-3 h-3" /> {b.battery_level ?? 100}%</span>
                     </div>
-                    {bus.active_trip_id && (
-                      <div className="flex items-center justify-between">
-                        <span>Last seen: {timeAgo(bus.last_seen)}</span>
-                        <div className="flex items-center gap-1">
-                          <BatteryLow className="w-3 h-3" />
-                          <span>{bus.battery_level}%</span>
-                        </div>
-                      </div>
-                    )}
-                    {bus.active_trip_id && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); openScanner(); }}
-                        disabled={checkingIn}
-                        className="w-full mt-1 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium flex items-center justify-center gap-1 border border-primary/20 transition-all"
-                      >
-                        <QrCode className="w-3 h-3" />
-                        Scan QR to Check In
-                      </button>
-                    )}
                   </div>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleCheckIn(b.active_trip_id); }}
+                    disabled={checkingIn}
+                    className="bg-[#0B1437] text-white font-bold rounded-full px-3.5 py-1.5 text-xs hover:bg-[#111f54] shrink-0 cursor-pointer"
+                  >
+                    Check In
+                  </button>
                 </div>
               ))}
+              {activeBuses.length === 0 && (
+                <p className="text-sm text-slate-400 text-center py-6">No active buses right now.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-3">My Boarding History</h2>
+            <div className="space-y-2.5 max-h-48 overflow-y-auto">
+              {attendance.map((a: any) => (
+                <div key={a.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">{a.bus_number || 'Campus Bus'}</div>
+                      <div className="text-[11px] text-slate-500">{a.route_name || 'Route'}</div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    {new Date(a.boarding_time).toLocaleString()}
+                  </span>
+                </div>
+              ))}
+              {attendance.length === 0 && (
+                <p className="text-sm text-slate-400 text-center py-4">No boarding records yet.</p>
+              )}
             </div>
           </div>
         </div>
+      </div>
 
-        {checkInMsg && (
-          <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-xl text-sm font-medium shadow-xl border ${
-            checkInMsg.includes('success') ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/30' : 'bg-red-400/20 text-red-400 border-red-400/30'
-          }`}>
-            {checkInMsg}
-          </div>
-        )}
-
-        {/* Attendance History */}
-        {attendance.length > 0 && (
-          <div className="bg-card rounded-xl border border-border/50">
-            <div className="px-4 py-3 border-b border-border/50">
-              <span className="text-sm font-semibold text-foreground">My Boarding History</span>
-            </div>
-            <div className="p-4 space-y-2">
-              {attendance.slice(0, 5).map((rec: any) => (
-                <div key={rec.id} className="flex items-center justify-between py-2 border-b border-border/30 last:border-0">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-[#10b981]/10 flex items-center justify-center">
-                      <CheckCircle className="w-4 h-4 text-[#10b981]" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-foreground">{rec.bus_number || 'Bus'}</div>
-                      <div className="text-xs text-muted-foreground">{rec.route_name} {rec.stop_name ? `• ${rec.stop_name}` : ''}</div>
-                    </div>
-                  </div>
-                  <div className="text-xs text-muted-foreground text-right">
-                    {new Date(rec.boarding_time + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </div>
+      {/* Radix Dialog QR Scanner */}
+      <Dialog open={scannerOpen} onOpenChange={(open) => { if (!open) closeScanner(); }}>
+        <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">Scan Driver QR Code</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Point your camera at the bus driver&apos;s boarding QR code.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="relative aspect-square rounded-2xl overflow-hidden bg-slate-900 flex items-center justify-center">
+              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <canvas ref={canvasRef} className="hidden" />
+              {!scanning && !scanResult && (
+                <div className="absolute inset-0 flex items-center justify-center text-white text-xs">
+                  Starting camera…
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </main>
-
-      {/* QR Scanner Modal */}
-      {scannerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card rounded-2xl border border-border/50 shadow-2xl w-full max-w-sm overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-              <div className="flex items-center gap-2">
-                <QrCode className="w-4 h-4 text-primary" />
-                <span className="text-sm font-semibold text-foreground">Scan QR to Check In</span>
-              </div>
-              <button onClick={closeScanner} className="text-muted-foreground hover:text-foreground text-lg leading-none">×</button>
-            </div>
-
-            {/* Camera viewport */}
-            <div className="relative bg-black" style={{ aspectRatio: '1/1' }}>
-              {scanResult === 'success' ? (
-                <div className="flex items-center justify-center w-full h-full">
-                  <div className="text-center space-y-3">
-                    <CheckCircle className="w-20 h-20 text-[#10b981] mx-auto" />
-                    <p className="text-[#10b981] font-bold text-lg">Checked In!</p>
-                    <p className="text-[#10b981]/70 text-sm">{scanMsg}</p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                  <canvas ref={canvasRef} className="hidden" />
-                  {/* Scan-area overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="w-56 h-56 relative">
-                      <div className="absolute inset-0 border border-white/20 rounded-lg" />
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-primary rounded-tl-lg" />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-primary rounded-tr-lg" />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-primary rounded-bl-lg" />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-primary rounded-br-lg" />
-                      <div className="absolute top-1/2 left-2 right-2 h-0.5 bg-primary/70 -translate-y-1/2 animate-pulse rounded-full" />
-                    </div>
-                  </div>
-                  {scanResult === 'error' && (
-                    <div className="absolute bottom-3 left-3 right-3 bg-red-500/95 rounded-xl px-4 py-3 text-white">
-                      <div className="flex items-start gap-2">
-                        <XCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                        <p className="text-sm">{scanMsg}</p>
-                      </div>
-                    </div>
-                  )}
-                </>
               )}
             </div>
 
-            {/* Footer */}
-            <div className="px-4 py-3 border-t border-border/50">
-              <p className="text-xs text-muted-foreground text-center">
-                {checkingIn
-                  ? 'Verifying with server…'
-                  : scanResult === 'success'
-                  ? 'Closing automatically…'
-                  : scanning
-                  ? 'Point your camera at the QR code on the driver\u2019s phone'
-                  : 'Starting camera…'}
-              </p>
-            </div>
+            {scanResult && (
+              <div className={`p-4 rounded-2xl border flex items-center gap-2.5 text-sm font-semibold ${
+                scanResult === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}>
+                {scanResult === 'success' ? <CheckCircle className="w-5 h-5 shrink-0" /> : <AlertTriangle className="w-5 h-5 shrink-0" />}
+                <span>{scanMsg}</span>
+              </div>
+            )}
+
+            <button
+              onClick={closeScanner}
+              className="w-full py-2.5 rounded-full bg-slate-100 text-slate-700 font-bold text-sm hover:bg-slate-200 transition-colors"
+            >
+              Close Scanner
+            </button>
           </div>
-        </div>
-      )}
-    </div>
+        </DialogContent>
+      </Dialog>
+    </AppShell>
   );
 }

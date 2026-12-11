@@ -1,22 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import DashboardNav from '@/components/dashboard-nav';
-import { User, Mail, Phone, Lock, Save, ArrowLeft, CheckCircle, Eye, EyeOff, Shield, UserPlus, Trash2, Users, Camera, X } from 'lucide-react';
+import { AppShell } from '@/components/common/AppShell';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import {
+  User, Mail, Phone, Lock, Save, ArrowLeft, CheckCircle, Eye, EyeOff,
+  UserPlus, Trash2, Users, Camera, X
+} from 'lucide-react';
 import {
   getCurrentUser, updateProfileInfo, updateCredentials,
   uploadAvatar as apiUploadAvatar, removeAvatar as apiRemoveAvatar,
-  type UserProfile as ApiUserProfile,
+  type UserProfile,
 } from '@/src/lib/api';
 import { supabase } from '@/lib/supabase/client';
-
-interface UserProfile extends ApiUserProfile {
-  phone: string | null;
-}
 
 interface LinkedParent {
   id: string;
   name: string;
-  email: string;
 }
 
 export default function ProfilePage() {
@@ -24,14 +23,12 @@ export default function ProfilePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Name / phone form
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
   const [profileOk, setProfileOk] = useState(false);
 
-  // Password form
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -39,19 +36,16 @@ export default function ProfilePage() {
   const [passMsg, setPassMsg] = useState('');
   const [passOk, setPassOk] = useState(false);
 
-  // Email form
   const [newEmail, setNewEmail] = useState('');
   const [emailSaving, setEmailSaving] = useState(false);
   const [emailMsg, setEmailMsg] = useState('');
   const [emailOk, setEmailOk] = useState(false);
 
-  // Avatar upload
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
   const [avatarOk, setAvatarOk] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  // Parent linking (student only)
   const [linkedParents, setLinkedParents] = useState<LinkedParent[]>([]);
   const [parentEmail, setParentEmail] = useState('');
   const [parentSaving, setParentSaving] = useState(false);
@@ -68,7 +62,7 @@ export default function ProfilePage() {
       .eq('student_id', uid);
     setLinkedParents(
       (links ?? [])
-        .map((l: any) => l.profiles ? { id: l.profiles.id, name: l.profiles.name, email: '' } : null)
+        .map((l: any) => (l.profiles ? { id: l.profiles.id, name: l.profiles.name } : null))
         .filter(Boolean) as LinkedParent[]
     );
   }, [user?.id]);
@@ -84,12 +78,7 @@ export default function ProfilePage() {
     });
   }, [navigate, fetchLinkedParents]);
 
-  const flash = (
-    setMsg: (m: string) => void,
-    setOk: (b: boolean) => void,
-    msg: string,
-    ok: boolean
-  ) => {
+  const flash = (setMsg: (m: string) => void, setOk: (b: boolean) => void, msg: string, ok: boolean) => {
     setMsg(msg);
     setOk(ok);
     setTimeout(() => { setMsg(''); setOk(false); }, 4000);
@@ -112,16 +101,13 @@ export default function ProfilePage() {
 
   const savePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPass !== confirmPass) {
-      flash(setPassMsg, setPassOk, 'Passwords do not match', false); return;
-    }
-    if (newPass.length < 6) {
-      flash(setPassMsg, setPassOk, 'Password must be at least 6 characters', false); return;
-    }
+    if (newPass !== confirmPass) { flash(setPassMsg, setPassOk, 'Passwords do not match', false); return; }
+    if (newPass.length < 6) { flash(setPassMsg, setPassOk, 'Password must be at least 6 characters', false); return; }
     setPassSaving(true);
     try {
       await updateCredentials({ password: newPass });
-      setNewPass(''); setConfirmPass('');
+      setNewPass('');
+      setConfirmPass('');
       flash(setPassMsg, setPassOk, 'Password changed successfully!', true);
     } catch (err: any) {
       flash(setPassMsg, setPassOk, err?.message || 'Failed to change password', false);
@@ -219,312 +205,231 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading || !user) return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
-      <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-    </div>
-  );
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
+        <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {user && <DashboardNav user={user} />}
-
-      <main className="flex-1 p-4 lg:p-6 max-w-2xl mx-auto w-full space-y-6">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <button onClick={goBack} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold text-foreground" style={{ fontFamily: 'var(--font-space-grotesk)' }}>Profile & Settings</h1>
-            <p className="text-sm text-muted-foreground">{user.email}</p>
+    <AppShell user={user}>
+      {/* Hero Banner */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="relative">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center text-2xl font-bold overflow-hidden">
+              {user.avatar_url
+                ? <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover" />
+                : user.name?.charAt(0).toUpperCase()
+              }
+            </div>
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
+              className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-400 text-teal-950 flex items-center justify-center shadow-sm hover:bg-emerald-300 cursor-pointer"
+              title="Upload photo"
+            >
+              <Camera className="w-3.5 h-3.5" />
+            </button>
+            <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={uploadAvatar} />
           </div>
-        </div>
-
-        {/* Profile photo card */}
-        <div className="bg-card rounded-xl border border-border/50 p-5">
-          <div className="flex items-center gap-4">
-            {/* Avatar with upload overlay */}
-            <div className="relative shrink-0">
-              <div className="w-20 h-20 rounded-full bg-muted border-2 border-border flex items-center justify-center overflow-hidden text-3xl font-bold text-muted-foreground">
-                {user.avatar_url
-                  ? <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover" />
-                  : user.name?.charAt(0).toUpperCase()
-                }
-              </div>
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                disabled={avatarUploading}
-                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-primary flex items-center justify-center border-2 border-background hover:bg-primary/80 transition-colors disabled:opacity-60"
-                aria-label="Upload photo"
-              >
-                {avatarUploading
-                  ? <span className="w-3.5 h-3.5 border border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                  : <Camera className="w-3.5 h-3.5 text-primary-foreground" />
-                }
-              </button>
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                className="hidden"
-                onChange={uploadAvatar}
-              />
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight">{user.name}</h1>
+              <StatusBadge status="active" label={user.role.replace('_', ' ')} />
             </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="text-lg font-bold text-foreground">{user.name}</div>
-              <div className="text-sm text-muted-foreground truncate">{user.email}</div>
-              <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full border border-primary/20 font-medium capitalize">
-                {user.role}
-              </span>
-            </div>
-
+            <p className="text-sm text-slate-300">{user.email}</p>
             {user.avatar_url && (
               <button
                 type="button"
                 onClick={removeAvatar}
-                disabled={avatarUploading}
-                className="p-1.5 rounded-lg hover:bg-red-400/10 text-muted-foreground hover:text-red-400 transition-colors shrink-0"
-                aria-label="Remove photo"
-                title="Remove photo"
+                className="text-xs text-rose-300 hover:text-rose-200 mt-1 flex items-center gap-1"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3 h-3" /> Remove photo
               </button>
             )}
           </div>
-
-          {avatarMsg && (
-            <div className={`mt-3 flex items-center gap-2 text-sm rounded-lg px-3 py-2 border ${avatarOk ? 'bg-[#10b981]/10 text-[#10b981] border-[#10b981]/20' : 'bg-red-400/10 text-red-400 border-red-400/20'}`}>
-              {avatarOk && <CheckCircle className="w-4 h-4 shrink-0" />}
-              {avatarMsg}
-            </div>
-          )}
-          <p className="mt-2 text-xs text-muted-foreground">JPEG, PNG, WebP or GIF · max 2 MB</p>
         </div>
+        <button
+          onClick={goBack}
+          className="bg-white/10 text-white border border-white/20 hover:bg-white/20 rounded-full px-5 py-2.5 text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Dashboard
+        </button>
+      </div>
 
-        {/* Name & Phone */}
-        <form onSubmit={saveProfile} className="bg-card rounded-xl border border-border/50 p-5 space-y-4">
-          <div className="flex items-center gap-2 mb-1">
-            <User className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-semibold text-foreground">Personal Info</span>
+      {avatarMsg && (
+        <div className={`px-4 py-3 rounded-2xl border text-sm font-semibold ${avatarOk ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
+          {avatarMsg}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Personal Info */}
+        <form onSubmit={saveProfile} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <User className="w-4 h-4 text-[#0B1437]" /> Personal Information
+          </h2>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Full Name</label>
+            <input
+              type="text"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+              required
+            />
           </div>
-
-          <div className="space-y-3">
-            <div>
-              <label className="text-xs text-muted-foreground block mb-1.5">Display Name</label>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Phone Number</label>
+            <div className="relative">
+              <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="w-full bg-muted border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
-                placeholder="Your full name"
-                required
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-1 text-xs text-muted-foreground mb-1.5">
-                <Phone className="w-3 h-3" />
-                <label htmlFor="phone">Phone Number</label>
-              </div>
-              <input
-                id="phone"
+                type="tel"
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
-                className="w-full bg-muted border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
-                placeholder="+91 9876543210"
-                type="tel"
-                autoComplete="tel"
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+                placeholder="+91 98765 43210"
               />
             </div>
           </div>
-
           {profileMsg && (
-            <div className={`flex items-center gap-2 text-sm rounded-lg px-3 py-2 border ${profileOk ? 'bg-[#10b981]/10 text-[#10b981] border-[#10b981]/20' : 'bg-red-400/10 text-red-400 border-red-400/20'}`}>
-              {profileOk && <CheckCircle className="w-4 h-4 shrink-0" />}
-              {profileMsg}
-            </div>
+            <p className={`text-xs font-semibold ${profileOk ? 'text-emerald-600' : 'text-rose-600'}`}>{profileMsg}</p>
           )}
-
           <button
             type="submit"
             disabled={profileSaving}
-            className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-60 transition-all"
+            className="bg-[#0B1437] text-white font-bold rounded-full px-5 py-2.5 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
           >
-            {profileSaving
-              ? <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-              : <><Save className="w-4 h-4" /> Save Changes</>
-            }
-          </button>
-        </form>
-
-        {/* Change Email */}
-        <form onSubmit={saveEmail} className="bg-card rounded-xl border border-border/50 p-5 space-y-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Mail className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-semibold text-foreground">Change Email</span>
-          </div>
-
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5">Current email: <span className="text-foreground">{user.email}</span></label>
-            <input
-              value={newEmail}
-              onChange={e => setNewEmail(e.target.value)}
-              type="email"
-              className="w-full bg-muted border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
-              placeholder="new@email.com"
-              required
-            />
-            <p className="text-xs text-muted-foreground mt-1.5">A confirmation link will be sent to both addresses.</p>
-          </div>
-
-          {emailMsg && (
-            <div className={`flex items-center gap-2 text-sm rounded-lg px-3 py-2 border ${emailOk ? 'bg-[#10b981]/10 text-[#10b981] border-[#10b981]/20' : 'bg-red-400/10 text-red-400 border-red-400/20'}`}>
-              {emailOk && <CheckCircle className="w-4 h-4 shrink-0" />}
-              {emailMsg}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={emailSaving || !newEmail}
-            className="w-full py-2.5 rounded-lg bg-muted border border-border text-foreground font-semibold text-sm flex items-center justify-center gap-2 hover:bg-muted/70 disabled:opacity-60 transition-all"
-          >
-            {emailSaving
-              ? <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-              : <><Mail className="w-4 h-4" /> Update Email</>
-            }
+            <Save className="w-3.5 h-3.5" />
+            {profileSaving ? 'Saving...' : 'Save Changes'}
           </button>
         </form>
 
         {/* Change Password */}
-        <form onSubmit={savePassword} className="bg-card rounded-xl border border-border/50 p-5 space-y-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Lock className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-semibold text-foreground">Change Password</span>
-          </div>
-
-          <div className="space-y-3">
+        <form onSubmit={savePassword} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Lock className="w-4 h-4 text-[#0B1437]" /> Security &amp; Password
+          </h2>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">New Password</label>
             <div className="relative">
-              <label className="text-xs text-muted-foreground block mb-1.5">New Password</label>
               <input
+                type={showPass ? 'text' : 'password'}
                 value={newPass}
                 onChange={e => setNewPass(e.target.value)}
-                type={showPass ? 'text' : 'password'}
-                className="w-full bg-muted border border-border rounded-lg px-3 py-2.5 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
+                className="w-full px-4 py-2.5 pr-10 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
                 placeholder="Minimum 6 characters"
                 required
               />
-              <button type="button" onClick={() => setShowPass(p => !p)} className="absolute right-2.5 top-8 text-muted-foreground hover:text-foreground">
+              <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
                 {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <div>
-              <label className="text-xs text-muted-foreground block mb-1.5">Confirm New Password</label>
-              <input
-                value={confirmPass}
-                onChange={e => setConfirmPass(e.target.value)}
-                type={showPass ? 'text' : 'password'}
-                className="w-full bg-muted border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
-                placeholder="Repeat new password"
-                required
-              />
-            </div>
           </div>
-
+          <div>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1.5">Confirm Password</label>
+            <input
+              type={showPass ? 'text' : 'password'}
+              value={confirmPass}
+              onChange={e => setConfirmPass(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+              placeholder="Repeat password"
+              required
+            />
+          </div>
           {passMsg && (
-            <div className={`flex items-center gap-2 text-sm rounded-lg px-3 py-2 border ${passOk ? 'bg-[#10b981]/10 text-[#10b981] border-[#10b981]/20' : 'bg-red-400/10 text-red-400 border-red-400/20'}`}>
-              {passOk && <CheckCircle className="w-4 h-4 shrink-0" />}
-              {passMsg}
-            </div>
+            <p className={`text-xs font-semibold ${passOk ? 'text-emerald-600' : 'text-rose-600'}`}>{passMsg}</p>
           )}
-
           <button
             type="submit"
-            disabled={passSaving || !newPass || !confirmPass}
-            className="w-full py-2.5 rounded-lg bg-muted border border-border text-foreground font-semibold text-sm flex items-center justify-center gap-2 hover:bg-muted/70 disabled:opacity-60 transition-all"
+            disabled={passSaving}
+            className="bg-[#0B1437] text-white font-bold rounded-full px-5 py-2.5 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
           >
-            {passSaving
-              ? <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-              : <><Shield className="w-4 h-4" /> Change Password</>
-            }
+            <CheckCircle className="w-3.5 h-3.5" />
+            {passSaving ? 'Updating...' : 'Update Password'}
           </button>
         </form>
 
-        {/* Parent Access — students only */}
+        {/* Update Email */}
+        <form onSubmit={saveEmail} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Mail className="w-4 h-4 text-[#0B1437]" /> Email Address
+          </h2>
+          <p className="text-xs text-slate-500">Current email: <span className="font-semibold text-slate-900">{user.email}</span></p>
+          <input
+            type="email"
+            value={newEmail}
+            onChange={e => setNewEmail(e.target.value)}
+            className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+            placeholder="new-email@college.edu"
+            required
+          />
+          {emailMsg && (
+            <p className={`text-xs font-semibold ${emailOk ? 'text-emerald-600' : 'text-rose-600'}`}>{emailMsg}</p>
+          )}
+          <button
+            type="submit"
+            disabled={emailSaving}
+            className="bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 font-bold rounded-full px-5 py-2.5 text-xs cursor-pointer"
+          >
+            {emailSaving ? 'Sending...' : 'Update Email'}
+          </button>
+        </form>
+
+        {/* Parent Linking (Student only) */}
         {user.role === 'student' && (
-          <div className="bg-card rounded-xl border border-border/50 p-5 space-y-4">
-            <div className="flex items-center gap-2 mb-1">
-              <Users className="w-4 h-4 text-muted-foreground" />
-              <span className="text-sm font-semibold text-foreground">Parent Access</span>
-            </div>
-            <p className="text-xs text-muted-foreground -mt-2">
-              Allow a parent to track your bus and view your attendance. They must have a parent account registered first.
-            </p>
-
-            {/* Linked parents list */}
-            {linkedParents.length > 0 && (
-              <ul className="space-y-2">
-                {linkedParents.map(p => (
-                  <li key={p.id} className="flex items-center justify-between bg-muted/60 border border-border/50 rounded-lg px-3 py-2.5">
-                    <div>
-                      <div className="text-sm font-medium text-foreground">{p.name}</div>
-                      <div className="text-xs text-muted-foreground">{p.email}</div>
-                    </div>
-                    <button
-                      onClick={() => removeParent(p.id)}
-                      disabled={removingId === p.id}
-                      className="p-1.5 rounded-lg hover:bg-red-400/10 text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50"
-                      title="Remove parent access"
-                      aria-label={`Remove ${p.name}`}
-                    >
-                      {removingId === p.id
-                        ? <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin block" />
-                        : <Trash2 className="w-4 h-4" />
-                      }
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {linkedParents.length === 0 && (
-              <div className="text-xs text-muted-foreground text-center py-2 bg-muted/40 rounded-lg border border-dashed border-border">
-                No parents linked yet.
-              </div>
-            )}
-
-            {/* Add parent form */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0B1437]" /> Linked Parent Accounts
+            </h2>
             <form onSubmit={linkParent} className="flex gap-2">
               <input
                 type="email"
                 value={parentEmail}
                 onChange={e => setParentEmail(e.target.value)}
-                className="flex-1 bg-muted border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
-                placeholder="parent@email.com"
+                placeholder="parent@college.edu"
                 required
+                className="flex-1 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
               />
               <button
                 type="submit"
-                disabled={parentSaving || !parentEmail}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-60 transition-all whitespace-nowrap"
+                disabled={parentSaving}
+                className="bg-emerald-400 text-teal-950 font-bold rounded-full px-4 py-2.5 text-xs hover:bg-emerald-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                {parentSaving
-                  ? <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                  : <><UserPlus className="w-4 h-4" /> Add</>
-                }
+                <UserPlus className="w-3.5 h-3.5" />
+                {parentSaving ? 'Linking...' : 'Link'}
               </button>
             </form>
-
             {parentMsg && (
-              <div className={`flex items-center gap-2 text-sm rounded-lg px-3 py-2 border ${parentOk ? 'bg-[#10b981]/10 text-[#10b981] border-[#10b981]/20' : 'bg-red-400/10 text-red-400 border-red-400/20'}`}>
-                {parentOk && <CheckCircle className="w-4 h-4 shrink-0" />}
-                {parentMsg}
-              </div>
+              <p className={`text-xs font-semibold ${parentOk ? 'text-emerald-600' : 'text-rose-600'}`}>{parentMsg}</p>
             )}
+            <div className="space-y-2">
+              {linkedParents.map(p => (
+                <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                  <span className="text-sm font-semibold text-slate-900">{p.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeParent(p.id)}
+                    disabled={removingId === p.id}
+                    className="text-rose-600 hover:text-rose-700 p-1.5 rounded-full hover:bg-rose-50 cursor-pointer"
+                    title="Remove parent"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {linkedParents.length === 0 && (
+                <p className="text-xs text-slate-400">No parent accounts linked yet.</p>
+              )}
+            </div>
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

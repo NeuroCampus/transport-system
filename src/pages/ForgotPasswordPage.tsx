@@ -25,50 +25,45 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main className="min-h-screen bg-background text-foreground flex flex-col">
-      <nav className="border-b border-border/50 bg-background/80 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center">
-            <Bus className="w-5 h-5 text-primary-foreground" />
-          </div>
-          <div>
-            <span className="font-bold text-foreground text-lg leading-none">Where Is My Bus</span>
-            <div className="text-[10px] text-muted-foreground tracking-widest uppercase leading-none">Smart Transit</div>
-          </div>
+    <main className="min-h-screen bg-[#f0f4f8] text-slate-900 flex flex-col">
+      <header className="h-16 px-4 sm:px-8 bg-white border-b border-slate-200/80 flex items-center gap-3">
+        <div className="w-9 h-9 rounded-2xl bg-[#0B1437] flex items-center justify-center">
+          <Bus className="w-4 h-4 text-white" />
         </div>
-      </nav>
+        <div>
+          <span className="font-bold text-slate-900 text-base leading-none block">Where Is My Bus</span>
+          <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase">Smart Campus Transit</span>
+        </div>
+      </header>
 
       <div className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-sm space-y-6">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
           <div>
             <button
               onClick={() => navigate('/')}
-              className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
+              className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900 transition-colors mb-5"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               Back to login
             </button>
-            <h1 className="text-2xl font-bold text-foreground mb-1">Forgot password?</h1>
-            <p className="text-sm text-muted-foreground">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight mb-1">Forgot password?</h1>
+            <p className="text-sm text-slate-500">
               Enter your registered email and we&apos;ll send you a reset link.
             </p>
           </div>
 
           {success ? (
-            <div className="bg-[#10b981]/10 border border-[#10b981]/30 rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-[#10b981] font-semibold">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center gap-2 text-emerald-700 font-bold">
                 <CheckCircle className="w-5 h-5" />
                 Reset link sent!
               </div>
-              <p className="text-sm text-muted-foreground">
-                If <span className="text-foreground font-medium">{email}</span> is registered, you&apos;ll receive a password reset email within a few minutes.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Check your spam folder if you don&apos;t see it.
+              <p className="text-sm text-slate-600">
+                If <span className="text-slate-900 font-semibold">{email}</span> is registered, you&apos;ll receive a password reset email shortly.
               </p>
               <button
                 onClick={() => navigate('/')}
-                className="w-full mt-2 py-2.5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-all"
+                className="w-full mt-2 py-2.5 rounded-full bg-[#0B1437] text-white font-bold text-sm hover:bg-[#111f54] transition-all"
               >
                 Back to Login
               </button>
@@ -76,16 +71,16 @@ export default function ForgotPasswordPage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="text-xs text-muted-foreground block mb-1.5 font-medium">
+                <label className="text-xs text-slate-700 block mb-1.5 font-semibold uppercase tracking-wider">
                   Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                   <input
                     type="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    className="w-full bg-muted border border-border rounded-lg pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B1437] focus:bg-white transition-colors"
                     placeholder="you@college.edu"
                     required
                     autoFocus
@@ -95,7 +90,7 @@ export default function ForgotPasswordPage() {
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 text-sm text-red-400 bg-red-400/10 border border-red-400/20 rounded-lg px-3 py-2">
+                <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-2.5">
                   {error}
                 </div>
               )}
@@ -103,10 +98,10 @@ export default function ForgotPasswordPage() {
               <button
                 type="submit"
                 disabled={loading || !email}
-                className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-60 transition-all"
+                className="w-full py-3 rounded-full bg-[#0B1437] text-white font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#111f54] disabled:opacity-60 transition-all cursor-pointer"
               >
                 {loading
-                  ? <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                  ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   : <><Send className="w-4 h-4" /> Send Reset Link</>
                 }
               </button>

@@ -12,7 +12,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 
 export default function App() {
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LoginPage />} />

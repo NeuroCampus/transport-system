@@ -154,14 +154,13 @@ export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full
   }
 
   return (
-    <div className={`relative ${height} rounded-xl overflow-hidden border border-border/50`}>
+    <div className={`relative ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
       <GoogleMap
         mapContainerClassName="w-full h-full"
         center={DEFAULT_CENTER}
         zoom={13}
         onLoad={onMapLoad}
         options={{
-          styles: DARK_STYLE,
           zoomControl: true,
           mapTypeControl: false,
           streetViewControl: false,
@@ -247,8 +246,8 @@ export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full
       </GoogleMap>
 
       {/* Live badge */}
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-background/80 backdrop-blur-sm border border-border/50 rounded-full px-2.5 py-1 text-xs font-medium text-foreground pointer-events-none">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#10b981] animate-pulse inline-block" />
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-white/90 backdrop-blur-sm border border-slate-200/80 rounded-full px-3 py-1 text-xs font-semibold text-slate-800 shadow-xs pointer-events-none">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
         {buses.filter(b => b.tracking_status === 'connected').length} live
       </div>
     </div>
@@ -294,12 +293,12 @@ function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }:
   const routeLineColors = ['#f59e0b', '#0ea5e9', '#10b981'];
 
   return (
-    <div className={`relative ${height} map-container rounded-xl overflow-hidden border border-border/50`}>
+    <div className={`relative ${height} bg-gradient-to-br from-slate-50 via-blue-50/40 to-emerald-50/30 rounded-2xl overflow-hidden border border-slate-200/80`}>
       {/* Grid overlay */}
-      <svg width="100%" height="100%" className="absolute inset-0" style={{ opacity: 0.06 }}>
+      <svg width="100%" height="100%" className="absolute inset-0 opacity-40">
         <defs>
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="currentColor" strokeWidth="0.5" className="text-foreground" />
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#cbd5e1" strokeWidth="0.6" />
           </pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -341,9 +340,9 @@ function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }:
           const y = toY(stop.lat);
           return (
             <g key={stop.id}>
-              <circle cx={x} cy={y} r="5" fill="#1e2447" stroke="#0ea5e9" strokeWidth="1.5" strokeOpacity="0.7" />
-              <circle cx={x} cy={y} r="2" fill="#0ea5e9" fillOpacity="0.8" />
-              <text x={x + 8} y={y + 4} fontSize="8" fill="#94a3b8" fontFamily="system-ui">{stop.name}</text>
+              <circle cx={x} cy={y} r="5" fill="#ffffff" stroke="#0284c7" strokeWidth="2" />
+              <circle cx={x} cy={y} r="2" fill="#0284c7" />
+              <text x={x + 8} y={y + 4} fontSize="8" fill="#475569" fontWeight="600" fontFamily="Inter, system-ui">{stop.name}</text>
             </g>
           );
         })}
@@ -374,8 +373,8 @@ function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }:
               <circle cx={x - 5} cy={y + 8} r="3" fill="#1e2447" stroke={busColor} strokeWidth="1" />
               <circle cx={x + 5} cy={y + 8} r="3" fill="#1e2447" stroke={busColor} strokeWidth="1" />
               {/* Bus number label */}
-              <rect x={x - 14} y={y - 22} width="28" height="11" rx="3" fill="#1e2447" stroke={busColor} strokeWidth="0.8" fillOpacity="0.9" />
-              <text x={x} y={y - 14} fontSize="7" fill={busColor} textAnchor="middle" fontWeight="bold" fontFamily="system-ui">
+              <rect x={x - 16} y={y - 22} width="32" height="12" rx="4" fill="#0B1437" />
+              <text x={x} y={y - 13.5} fontSize="7" fill="#ffffff" textAnchor="middle" fontWeight="bold" fontFamily="Inter, system-ui">
                 {bus.bus_number.split('-').pop()}
               </text>
             </g>
@@ -385,27 +384,27 @@ function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }:
 
       {/* Selected bus tooltip */}
       {selected && (
-        <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-64 bg-card/95 backdrop-blur-sm border border-primary/30 rounded-xl p-4 shadow-xl">
+        <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-64 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl p-4 shadow-lg">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <div className={`w-2 h-2 rounded-full ${selected.tracking_status === 'connected' ? 'bg-[#10b981]' : 'bg-red-400'}`} />
-              <span className="font-bold text-foreground text-sm">{selected.bus_number}</span>
+              <div className={`w-2 h-2 rounded-full ${selected.tracking_status === 'connected' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+              <span className="font-bold text-slate-900 text-sm">{selected.bus_number}</span>
             </div>
-            <button onClick={() => setSelected(null)} className="text-muted-foreground hover:text-foreground text-xs">✕</button>
+            <button onClick={() => setSelected(null)} className="text-slate-400 hover:text-slate-700 text-xs">✕</button>
           </div>
-          <div className="space-y-1 text-xs text-muted-foreground">
+          <div className="space-y-1 text-xs text-slate-500">
             <div className="flex justify-between">
-              <span>Route</span><span className="text-foreground">{selected.route_name}</span>
+              <span>Route</span><span className="text-slate-900 font-medium">{selected.route_name}</span>
             </div>
             <div className="flex justify-between">
-              <span>Driver</span><span className="text-foreground">{selected.driver_name || 'N/A'}</span>
+              <span>Driver</span><span className="text-slate-900 font-medium">{selected.driver_name || 'N/A'}</span>
             </div>
             <div className="flex justify-between">
-              <span>Speed</span><span className="text-foreground">{selected.current_speed} km/h</span>
+              <span>Speed</span><span className="text-slate-900 font-medium">{selected.current_speed} km/h</span>
             </div>
             <div className="flex justify-between">
               <span>Status</span>
-              <span className={selected.tracking_status === 'connected' ? 'text-[#10b981]' : 'text-red-400'}>
+              <span className={selected.tracking_status === 'connected' ? 'text-emerald-600 font-semibold' : 'text-rose-600 font-semibold'}>
                 {selected.tracking_status === 'connected' ? 'Live' : 'Disconnected'}
               </span>
             </div>
@@ -414,10 +413,10 @@ function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }:
       )}
 
       {/* Legend */}
-      <div className="absolute top-3 left-3 bg-card/80 backdrop-blur-sm border border-border/50 rounded-lg px-3 py-2 text-xs space-y-1">
-        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#f59e0b] inline-block" />Live Bus</div>
-        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-400 inline-block" />Disconnected</div>
-        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#0ea5e9] inline-block" />Stop</div>
+      <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm border border-slate-200/80 rounded-2xl px-3 py-2 text-xs text-slate-700 font-medium shadow-xs space-y-1">
+        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />Live Bus</div>
+        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />Disconnected</div>
+        <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-sky-600 inline-block" />Stop</div>
       </div>
     </div>
   );
