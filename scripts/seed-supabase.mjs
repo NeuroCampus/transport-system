@@ -32,9 +32,9 @@ const envVars = Object.fromEntries(
     })
 );
 
-const supabaseUrl = envVars['NEXT_PUBLIC_SUPABASE_URL'];
+const supabaseUrl = envVars['VITE_SUPABASE_URL'] || envVars['NEXT_PUBLIC_SUPABASE_URL'];
 const serviceKey  = envVars['SUPABASE_SERVICE_ROLE_KEY'];
-const schema      = envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'public';
+const schema      = envVars['VITE_SUPABASE_SCHEMA'] || envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'transport';
 
 if (!supabaseUrl || supabaseUrl.startsWith('your-') || !serviceKey || serviceKey.startsWith('your-')) {
   console.error('❌  Please fill in NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env or .env.local first.');

@@ -21,10 +21,10 @@ const envVars = Object.fromEntries(
 );
 
 const supabase = createClient(
-  envVars['NEXT_PUBLIC_SUPABASE_URL'],
+  envVars['VITE_SUPABASE_URL'] || envVars['NEXT_PUBLIC_SUPABASE_URL'],
   envVars['SUPABASE_SERVICE_ROLE_KEY'],
   {
-    db: { schema: envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'public' },
+    db: { schema: envVars['VITE_SUPABASE_SCHEMA'] || envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'transport' },
     auth: { autoRefreshToken: false, persistSession: false },
   }
 );

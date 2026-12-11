@@ -1,8 +1,9 @@
 'use client';
 
 import { Bus, LogOut, Bell, User, Settings } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
+import { signOutUser } from '@/src/lib/api';
 
 interface NavProps {
   user: { name: string; role: string; email: string; avatar_url?: string | null };
@@ -26,13 +27,13 @@ const ROLE_COLORS: Record<string, string> = {
 };
 
 export default function DashboardNav({ user, unreadAlerts = 0 }: NavProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const handleLogout = async () => {
     setLoggingOut(true);
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/');
+    await signOutUser();
+    navigate('/');
   };
 
   return (
@@ -74,7 +75,7 @@ export default function DashboardNav({ user, unreadAlerts = 0 }: NavProps) {
             </div>
 
             <button
-              onClick={() => router.push('/profile')}
+              onClick={() => navigate('/profile')}
               className="ml-1 p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               title="Profile & Settings"
               aria-label="Profile & Settings"

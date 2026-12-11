@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { createClient, SUPABASE_SCHEMA } from '@/lib/supabase/client';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 type PgEvent = 'INSERT' | 'UPDATE' | 'DELETE' | '*';
@@ -34,7 +34,7 @@ interface RealtimeOptions {
 export function useRealtime({
   table,
   event = '*',
-  schema = process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public',
+  schema = SUPABASE_SCHEMA,
   filter,
   onData,
   enabled = true,
@@ -90,7 +90,7 @@ export function useMultiRealtime(
         'postgres_changes',
         {
           event: sub.event ?? '*',
-          schema: sub.schema ?? (process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public'),
+          schema: sub.schema ?? SUPABASE_SCHEMA,
           table: sub.table,
           ...(sub.filter ? { filter: sub.filter } : {}),
         },
