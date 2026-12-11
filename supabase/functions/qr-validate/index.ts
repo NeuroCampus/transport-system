@@ -6,7 +6,7 @@ const corsHeaders = {
 };
 
 const QR_SECRET = Deno.env.get('QR_SECRET') ?? 'gps-qr-secret-changeme';
-const SCHEMA = Deno.env.get('SUPABASE_SCHEMA') ?? 'transport';
+const SCHEMA = Deno.env.get('DB_SCHEMA') ?? 'transport';
 const BUCKET_MS = 120_000;
 
 async function signBucket(tripId: number | string, bucket: number): Promise<string> {
