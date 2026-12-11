@@ -6,12 +6,13 @@
 //   2. Links each parent to a student via parent_students table
 
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const envPath = resolve(__dirname, '..', '.env.local');
+const envLocalPath = resolve(__dirname, '..', '.env.local');
+const envPath = existsSync(envLocalPath) ? envLocalPath : resolve(__dirname, '..', '.env');
 const envVars = Object.fromEntries(
   readFileSync(envPath, 'utf8')
     .split('\n')
@@ -22,7 +23,10 @@ const envVars = Object.fromEntries(
 const supabase = createClient(
   envVars['NEXT_PUBLIC_SUPABASE_URL'],
   envVars['SUPABASE_SERVICE_ROLE_KEY'],
-  { auth: { autoRefreshToken: false, persistSession: false } }
+  {
+    db: { schema: envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'public' },
+    auth: { autoRefreshToken: false, persistSession: false },
+  }
 );
 
 async function main() {
@@ -68,6 +72,12 @@ async function main() {
       .from('profiles').select('id').eq('name', p.name).maybeSingle()
       .then(r => r.data?.id));
     if (!parentId) { console.error(`Could not resolve parent id for ${p.name}`); continue; }
+
+    await supabase.from('profiles').upsert({
+      id: parentId,
+      name: p.name,
+      role: 'parent',
+    });
 
     // link parent -> student
     const { error: linkErr } = await supabase

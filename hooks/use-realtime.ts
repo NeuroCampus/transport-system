@@ -34,7 +34,7 @@ interface RealtimeOptions {
 export function useRealtime({
   table,
   event = '*',
-  schema = 'public',
+  schema = process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public',
   filter,
   onData,
   enabled = true,
@@ -90,7 +90,7 @@ export function useMultiRealtime(
         'postgres_changes',
         {
           event: sub.event ?? '*',
-          schema: sub.schema ?? 'public',
+          schema: sub.schema ?? (process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public'),
           table: sub.table,
           ...(sub.filter ? { filter: sub.filter } : {}),
         },

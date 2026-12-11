@@ -13,14 +13,15 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Load .env.local manually
-const envPath = resolve(__dirname, '..', '.env.local');
+// Load .env.local or .env manually
+const envLocalPath = resolve(__dirname, '..', '.env.local');
+const envPath = existsSync(envLocalPath) ? envLocalPath : resolve(__dirname, '..', '.env');
 const envVars = Object.fromEntries(
   readFileSync(envPath, 'utf8')
     .split('\n')
@@ -33,13 +34,17 @@ const envVars = Object.fromEntries(
 
 const supabaseUrl = envVars['NEXT_PUBLIC_SUPABASE_URL'];
 const serviceKey  = envVars['SUPABASE_SERVICE_ROLE_KEY'];
+const schema      = envVars['NEXT_PUBLIC_SUPABASE_SCHEMA'] || 'public';
 
 if (!supabaseUrl || supabaseUrl.startsWith('your-') || !serviceKey || serviceKey.startsWith('your-')) {
-  console.error('❌  Please fill in NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local first.');
+  console.error('❌  Please fill in NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env or .env.local first.');
   process.exit(1);
 }
 
-const db = createClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+const db = createClient(supabaseUrl, serviceKey, {
+  db: { schema },
+  auth: { autoRefreshToken: false, persistSession: false },
+});
 
 // ── Check if already seeded ──────────────────────────────────
 const { count } = await db.from('profiles').select('*', { count: 'exact', head: true });
@@ -49,11 +54,16 @@ if (count > 0) {
 }
 
 // ── Routes ──────────────────────────────────────────────────
-const { data: routes } = await db.from('routes').insert([
+const { data: routes, error: routesError } = await db.from('routes').insert([
   { name: 'Route A - North Campus', description: 'From North Gate to Main Campus', color: '#f59e0b' },
   { name: 'Route B - South Campus', description: 'From South Hostel to Tech Block', color: '#0ea5e9' },
   { name: 'Route C - City Express',  description: 'City Center to College Main Gate', color: '#10b981' },
 ]).select('id, name');
+
+if (routesError || !routes) {
+  console.error('❌  Failed to insert routes:', routesError?.message ?? 'Unknown error', routesError);
+  process.exit(1);
+}
 
 const [r1, r2, r3] = routes;
 
@@ -82,6 +92,14 @@ async function createUser(name, email, password, role, routeId, phone) {
     user_metadata: { name, role, route_id: routeId, phone },
   });
   if (error) throw new Error(`Failed to create ${email}: ${error.message}`);
+  const { error: profileErr } = await db.from('profiles').upsert({
+    id: data.user.id,
+    name,
+    role,
+    route_id: routeId,
+    phone,
+  });
+  if (profileErr) throw new Error(`Failed to upsert profile for ${email}: ${profileErr.message}`);
   return data.user;
 }
 

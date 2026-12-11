@@ -86,8 +86,11 @@ function makeStopIcon(): google.maps.Symbol {
 }
 
 export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '';
+  const hasValidKey = Boolean(apiKey && !apiKey.startsWith('your-'));
+
   const { isLoaded, loadError } = useLoadScript({
-    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '',
+    googleMapsApiKey: hasValidKey ? apiKey : '',
     libraries: MAP_LIBRARIES,
   });
 
@@ -135,15 +138,8 @@ export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full
   const selectedBus = buses.find(b => b.id === selectedBusId) ?? null;
   const selectedStop = stops.find(s => s.id === selectedStopId) ?? null;
 
-  if (loadError) {
-    return (
-      <div className={`${height} flex items-center justify-center rounded-xl bg-card border border-border/50`}>
-        <div className="text-center space-y-1 p-6">
-          <p className="text-sm font-medium text-red-400">Map failed to load</p>
-          <p className="text-xs text-muted-foreground">Verify NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local</p>
-        </div>
-      </div>
-    );
+  if (!hasValidKey || loadError) {
+    return <SvgFallbackBusMap buses={buses} stops={stops} focusBusId={focusBusId} height={height} />;
   }
 
   if (!isLoaded) {
@@ -260,23 +256,8 @@ export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full
 }
 
 
-interface Stop {
-  id: number;
-  name: string;
-  lat: number;
-  lng: number;
-  route_id: number;
-}
-
-interface BusMapProps {
-  buses: BusPosition[];
-  stops?: Stop[];
-  focusBusId?: number | null;
-  height?: string;
-}
-
-// SVG-based map using relative coordinates with a stylized grid
-export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
+// SVG-based map fallback using relative coordinates with a stylized grid
+function SvgFallbackBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
   const [selected, setSelected] = useState<BusPosition | null>(null);
   const [viewBox, setViewBox] = useState({ x: 0, y: 0, zoom: 1 });
 
