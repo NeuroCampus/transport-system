@@ -9,13 +9,14 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog';
 import {
-  Bus, MapPin, Clock, Battery, QrCode, CheckCircle, AlertTriangle, RefreshCw, Navigation
+  Bus, MapPin, Clock, Battery, QrCode, CheckCircle, AlertTriangle, RefreshCw, Navigation, Bell
 } from 'lucide-react';
 import {
   fetchBuses, fetchRoutesAndStops, fetchAttendance,
   validateQrCode, markManualAttendance,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { toast } from 'sonner';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -36,6 +37,7 @@ export default function StudentDashboard() {
   const [focusBusId, setFocusBusId] = useState<number | null>(null);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInMsg, setCheckInMsg] = useState('');
+  const [liveAlert, setLiveAlert] = useState<{ title: string; message: string } | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -68,13 +70,29 @@ export default function StudentDashboard() {
     if (!user) return;
     setLoading(true);
     fetchData().finally(() => setLoading(false));
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
     const interval = setInterval(fetchData, 30_000);
     return () => clearInterval(interval);
   }, [user, fetchData]);
 
   useMultiRealtime(
-    [{ table: 'trips' }, { table: 'locations', event: 'INSERT' }],
-    () => { if (user) fetchData(); },
+    [{ table: 'trips' }, { table: 'locations', event: 'INSERT' }, { table: 'alerts', event: 'INSERT' }],
+    (table, payload) => {
+      if (!user) return;
+      if (table === 'alerts' && payload.new) {
+        const alert = payload.new as { title?: string; message?: string; type?: string };
+        const title = alert.title || 'Transit Update';
+        const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
+        setLiveAlert({ title, message });
+        toast.info(title, { description: message });
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try { new Notification(title, { body: message }); } catch { /* ignore */ }
+        }
+      }
+      fetchData();
+    },
     !!user
   );
 
@@ -228,6 +246,19 @@ export default function StudentDashboard() {
           </button>
         </div>
       </div>
+
+      {liveAlert && (
+        <div className="px-5 py-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-[#0B1437] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bell className="w-4 h-4 text-blue-700 shrink-0" />
+            <div>
+              <div className="text-xs font-bold">{liveAlert.title}</div>
+              <div className="text-xs text-slate-600">{liveAlert.message}</div>
+            </div>
+          </div>
+          <button onClick={() => setLiveAlert(null)} className="text-xs font-bold text-slate-500 hover:text-slate-900">Dismiss</button>
+        </div>
+      )}
 
       {checkInMsg && (
         <div className="px-5 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">

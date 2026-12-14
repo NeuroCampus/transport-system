@@ -26,6 +26,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
     admin: [
       { path: '/admin?tab=overview', name: 'Overview', icon: LayoutDashboard },
       { path: '/admin?tab=fleet', name: 'Fleet & Buses', icon: Bus },
+      { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
       { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
       { path: '/profile', name: 'Account & Security', icon: User },
@@ -33,6 +34,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
     transport_head: [
       { path: '/admin?tab=overview', name: 'Overview', icon: LayoutDashboard },
       { path: '/admin?tab=fleet', name: 'Fleet & Buses', icon: Bus },
+      { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
       { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
       { path: '/profile', name: 'Account & Security', icon: User },

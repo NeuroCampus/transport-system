@@ -8,8 +8,11 @@ import { useRealtime } from '@/hooks/use-realtime';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Play, Square, Navigation, Battery, Shield, Users, Clock,
-  CheckCircle, QrCode, Radio
+  CheckCircle, QrCode, Radio, ExternalLink, MapPin
 } from 'lucide-react';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
 import {
   fetchTrips, fetchRoutesAndStops, postDriverLocation,
   generateQrCode, fetchAttendance, startDriverTrip, endDriverTrip, triggerSosAlert,
@@ -28,6 +31,7 @@ export default function DriverDashboard() {
   const [tripDuration, setTripDuration] = useState(0);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [stops, setStops] = useState<any[]>([]);
+  const [direction, setDirection] = useState<'pickup' | 'drop'>('pickup');
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [sosActive, setSosActive] = useState(false);
@@ -256,6 +260,24 @@ export default function DriverDashboard() {
     return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}` : `${m}:${sec.toString().padStart(2, '0')}`;
   };
 
+  const orderedStops = [...stops].sort((a, b) =>
+    direction === 'pickup'
+      ? (a.stop_order ?? 0) - (b.stop_order ?? 0)
+      : (b.stop_order ?? 0) - (a.stop_order ?? 0)
+  );
+
+  const openGoogleMapsDirections = () => {
+    if (orderedStops.length === 0) return;
+    const dest = orderedStops[orderedStops.length - 1];
+    const waypoints = orderedStops.slice(0, -1).map(s => `${s.lat},${s.lng}`).join('|');
+    const originParam = currentPos ? `&origin=${currentPos.lat},${currentPos.lng}` : '';
+    const wpParam = waypoints ? `&waypoints=${encodeURIComponent(waypoints)}` : '';
+    window.open(
+      `https://www.google.com/maps/dir/?api=1${originParam}&destination=${dest.lat},${dest.lng}${wpParam}&travelmode=driving`,
+      '_blank'
+    );
+  };
+
   if (authLoading || loading || !user) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
@@ -282,6 +304,25 @@ export default function DriverDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <Select value={direction} onValueChange={(v) => setDirection(v as 'pickup' | 'drop')}>
+            <SelectTrigger className="w-36 rounded-full bg-white/10 border-white/20 text-white text-xs font-bold">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="rounded-2xl bg-white border-slate-200">
+              <SelectItem value="pickup">Pickup Order</SelectItem>
+              <SelectItem value="drop">Drop (Reverse)</SelectItem>
+            </SelectContent>
+          </Select>
+          {orderedStops.length > 0 && (
+            <button
+              type="button"
+              onClick={openGoogleMapsDirections}
+              className="bg-white/10 text-white border border-white/20 hover:bg-white/20 font-bold rounded-full px-4 py-2.5 text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Directions
+            </button>
+          )}
           {!tripActive ? (
             <button
               onClick={startTrip}
@@ -379,9 +420,20 @@ export default function DriverDashboard() {
               tracking_status: 'connected',
               driver_name: user.name,
             }] : []}
-            stops={stops}
+            stops={orderedStops}
             height="h-80"
           />
+          {orderedStops.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {orderedStops.map((s: any, idx: number) => (
+                <div key={s.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700">
+                  <span className="w-4 h-4 rounded-full bg-[#0B1437] text-white text-[10px] flex items-center justify-center font-bold">{idx + 1}</span>
+                  <MapPin className="w-3 h-3 text-sky-600" />
+                  {s.name}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* QR Code + Boarding List */}

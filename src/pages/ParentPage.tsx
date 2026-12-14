@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { fetchParentDashboard } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { toast } from 'sonner';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -61,13 +62,28 @@ export default function ParentDashboard() {
     if (!user) return;
     setLoading(true);
     fetchData().finally(() => setLoading(false));
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
     const interval = setInterval(fetchData, 30_000);
     return () => clearInterval(interval);
   }, [user, fetchData]);
 
   useMultiRealtime(
     [{ table: 'trips' }, { table: 'locations', event: 'INSERT' }, { table: 'attendance', event: 'INSERT' }, { table: 'alerts', event: 'INSERT' }],
-    () => { if (user) fetchData(); },
+    (table, payload) => {
+      if (!user) return;
+      if (table === 'alerts' && payload.new) {
+        const alert = payload.new as { title?: string; message?: string };
+        const title = alert.title || 'Transit Alert';
+        const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
+        toast.info(title, { description: message });
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try { new Notification(title, { body: message }); } catch { /* ignore */ }
+        }
+      }
+      fetchData();
+    },
     !!user
   );
 

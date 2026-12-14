@@ -68,14 +68,22 @@ drop policy if exists "profiles_update_own" on transport.profiles;
 create policy "profiles_update_own" on transport.profiles
   for update to authenticated using (auth.uid() = id);
 
--- routes & stops (readable by all authenticated users, writable by admin)
+-- routes & stops (readable by all authenticated users, writable by admin/transport_head)
 drop policy if exists "routes_select_auth" on transport.routes;
 create policy "routes_select_auth" on transport.routes
   for select to authenticated using (true);
 
+drop policy if exists "routes_admin_write" on transport.routes;
+create policy "routes_admin_write" on transport.routes
+  for all to authenticated using (transport.current_role() in ('admin', 'transport_head'));
+
 drop policy if exists "stops_select_auth" on transport.stops;
 create policy "stops_select_auth" on transport.stops
   for select to authenticated using (true);
+
+drop policy if exists "stops_admin_write" on transport.stops;
+create policy "stops_admin_write" on transport.stops
+  for all to authenticated using (transport.current_role() in ('admin', 'transport_head'));
 
 -- buses
 drop policy if exists "buses_select_auth" on transport.buses;

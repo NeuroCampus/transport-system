@@ -8,17 +8,27 @@ import { useMultiRealtime } from '@/hooks/use-realtime';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import {
   Bus, Users, MapPin, Bell, CheckCircle, XCircle,
-  Shield, BatteryLow, Clock, RefreshCw, Download, Navigation
+  Shield, BatteryLow, Clock, RefreshCw, Download, Navigation,
+  Plus, Trash2, ArrowUp, ArrowDown, Search
 } from 'lucide-react';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
 import {
   fetchAdminStats, fetchBuses, fetchRoutesAndStops,
   fetchAlerts, fetchAttendance, markAlertRead as apiMarkAlertRead,
+  createRoute, deleteRoute, createStop, updateStopOrder, deleteStop,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { toast } from 'sonner';
 
 let adminCache: {
   stats: any;
   buses: any[];
+  routes: any[];
   stops: any[];
   alerts: any[];
   attendance: any[];
@@ -44,7 +54,7 @@ const ALERT_ICON: Record<string, any> = {
   low_battery: BatteryLow, delay: Clock, geofence: MapPin, info: Bell,
 };
 
-type Tab = 'overview' | 'fleet' | 'alerts' | 'attendance';
+type Tab = 'overview' | 'fleet' | 'routes' | 'alerts' | 'attendance';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -58,16 +68,31 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = (searchParams.get('tab') as Tab) || 'overview';
-  const tab: Tab = ['overview', 'fleet', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
+  const tab: Tab = ['overview', 'fleet', 'routes', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
 
   const { user, authLoading } = useAuth();
   const [stats, setStats] = useState<any>(adminCache?.stats ?? null);
   const [buses, setBuses] = useState<any[]>(adminCache?.buses ?? []);
+  const [routes, setRoutes] = useState<any[]>(adminCache?.routes ?? []);
   const [stops, setStops] = useState<any[]>(adminCache?.stops ?? []);
   const [alerts, setAlerts] = useState<any[]>(adminCache?.alerts ?? []);
   const [attendance, setAttendance] = useState<any[]>(adminCache?.attendance ?? []);
   const [loading, setLoading] = useState(!adminCache);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Route & Stop Management state
+  const [selectedRouteId, setSelectedRouteId] = useState<string>('');
+  const [routeDialogOpen, setRouteDialogOpen] = useState(false);
+  const [newRouteName, setNewRouteName] = useState('');
+  const [newRouteDesc, setNewRouteDesc] = useState('');
+  const [newRouteColor, setNewRouteColor] = useState('#0D9488');
+  const [stopName, setStopName] = useState('');
+  const [stopLat, setStopLat] = useState('');
+  const [stopLng, setStopLng] = useState('');
+  const [stopRadius, setStopRadius] = useState('100');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [searchingPlace, setSearchingPlace] = useState(false);
+  const [savingRoute, setSavingRoute] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -89,15 +114,20 @@ export default function AdminDashboard() {
     adminCache = {
       stats: statsData,
       buses: busesData,
+      routes: routeData.routes || [],
       stops: routeData.stops || [],
       alerts: alertsData,
       attendance: attData,
     };
     setStats(statsData);
     setBuses(busesData);
+    setRoutes(routeData.routes || []);
     setStops(routeData.stops || []);
     setAlerts(alertsData);
     setAttendance(attData);
+    if (!selectedRouteId && routeData.routes?.length > 0) {
+      setSelectedRouteId(String(routeData.routes[0].id));
+    }
   }, [user]);
 
   useEffect(() => {
@@ -139,6 +169,110 @@ export default function AdminDashboard() {
     setRefreshing(true);
     await fetchAll();
     setRefreshing(false);
+  };
+
+  const routeStops = stops
+    .filter(s => String(s.route_id) === selectedRouteId)
+    .sort((a, b) => (a.stop_order ?? 0) - (b.stop_order ?? 0));
+
+  const handleCreateRoute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRouteName.trim()) return;
+    setSavingRoute(true);
+    try {
+      const created = await createRoute({ name: newRouteName.trim(), description: newRouteDesc.trim(), color: newRouteColor });
+      setNewRouteName('');
+      setNewRouteDesc('');
+      setRouteDialogOpen(false);
+      await fetchAll();
+      setSelectedRouteId(String(created.id));
+      toast.success('Route created!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create route');
+    } finally {
+      setSavingRoute(false);
+    }
+  };
+
+  const handleDeleteRoute = async (id: number) => {
+    try {
+      await deleteRoute(id);
+      await fetchAll();
+      toast.success('Route deleted');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete route');
+    }
+  };
+
+  const handleSearchPlace = async () => {
+    if (!placeQuery.trim()) return;
+    setSearchingPlace(true);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(placeQuery.trim())}`);
+      const results = await res.json();
+      if (results?.[0]) {
+        setStopLat(Number(results[0].lat).toFixed(6));
+        setStopLng(Number(results[0].lon).toFixed(6));
+        if (!stopName) setStopName(placeQuery.trim());
+        toast.success('Location coordinates found!');
+      } else {
+        toast.error('Place not found. Try clicking directly on the map.');
+      }
+    } catch {
+      toast.error('Search failed');
+    } finally {
+      setSearchingPlace(false);
+    }
+  };
+
+  const handleAddStop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRouteId || !stopName.trim() || !stopLat || !stopLng) return;
+    try {
+      const nextOrder = routeStops.length > 0 ? Math.max(...routeStops.map(s => s.stop_order ?? 0)) + 1 : 1;
+      await createStop({
+        route_id: Number(selectedRouteId),
+        name: stopName.trim(),
+        lat: parseFloat(stopLat),
+        lng: parseFloat(stopLng),
+        stop_order: nextOrder,
+        radius: parseInt(stopRadius, 10) || 100,
+      });
+      setStopName('');
+      setStopLat('');
+      setStopLng('');
+      setPlaceQuery('');
+      await fetchAll();
+      toast.success('Stop added to route!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to add stop');
+    }
+  };
+
+  const handleMoveStop = async (index: number, dir: -1 | 1) => {
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= routeStops.length) return;
+    const a = routeStops[index];
+    const b = routeStops[targetIdx];
+    try {
+      await Promise.all([
+        updateStopOrder(a.id, b.stop_order ?? targetIdx + 1),
+        updateStopOrder(b.id, a.stop_order ?? index + 1),
+      ]);
+      await fetchAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Reorder failed');
+    }
+  };
+
+  const handleDeleteStop = async (stopId: number) => {
+    try {
+      await deleteStop(stopId);
+      await fetchAll();
+      toast.success('Stop removed');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to remove stop');
+    }
   };
 
   if (authLoading || !user || loading) {
@@ -371,6 +505,172 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {/* Routes & Stops Tab */}
+      {tab === 'routes' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Routes &amp; Stop Ordering</h2>
+                <p className="text-xs text-slate-500">Select a route, click the map or search a place to add stops in pickup order</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {routes.length > 0 && (
+                <Select value={selectedRouteId} onValueChange={setSelectedRouteId}>
+                  <SelectTrigger className="w-56 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                    <SelectValue placeholder="Select a route" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-2xl bg-white border-slate-200">
+                    {routes.map((r: any) => (
+                      <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <button
+                type="button"
+                onClick={() => setRouteDialogOpen(true)}
+                className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Route
+              </button>
+              {selectedRouteId && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteRoute(Number(selectedRouteId))}
+                  className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Route
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Map Picker */}
+            <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">Click Map to Pick Stop Coordinates</h3>
+                <span className="text-xs text-slate-500">{routeStops.length} stops on route</span>
+              </div>
+              <BusMap
+                buses={[]}
+                stops={routeStops}
+                height="h-80"
+                onMapClick={(lat, lng) => {
+                  setStopLat(lat.toFixed(6));
+                  setStopLng(lng.toFixed(6));
+                  toast.info(`Picked coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+                }}
+              />
+            </div>
+
+            {/* Add Stop Form & Ordered List */}
+            <div className="lg:col-span-5 space-y-6">
+              <form onSubmit={handleAddStop} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">Add Stop to Route</h3>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={placeQuery}
+                    onChange={e => setPlaceQuery(e.target.value)}
+                    placeholder="Search place (e.g. Majestic Bus Stand)"
+                    className="flex-1 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B1437]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSearchPlace}
+                    disabled={searchingPlace}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    {searchingPlace ? '...' : 'Find'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={stopName}
+                  onChange={e => setStopName(e.target.value)}
+                  placeholder="Stop Name (e.g. North Gate)"
+                  required
+                  className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B1437]"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    value={stopLat}
+                    onChange={e => setStopLat(e.target.value)}
+                    placeholder="Latitude"
+                    required
+                    className="px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={stopLng}
+                    onChange={e => setStopLng(e.target.value)}
+                    placeholder="Longitude"
+                    required
+                    className="px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900"
+                  />
+                  <input
+                    type="number"
+                    value={stopRadius}
+                    onChange={e => setStopRadius(e.target.value)}
+                    placeholder="Radius (m)"
+                    className="px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!selectedRouteId}
+                  className="w-full bg-emerald-400 text-teal-950 font-bold rounded-full py-2.5 text-xs hover:bg-emerald-300 transition-all cursor-pointer"
+                >
+                  + Add Stop (#{routeStops.length + 1})
+                </button>
+              </form>
+
+              <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+                <h3 className="text-sm font-bold text-slate-900 mb-3">Stop Sequence (1 → {routeStops.length})</h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {routeStops.map((s: any, idx: number) => (
+                    <div key={s.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-[#0B1437] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{s.name}</div>
+                          <div className="text-[10px] text-slate-500">{s.lat.toFixed(4)}, {s.lng.toFixed(4)} · {s.radius || 100}m</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => handleMoveStop(idx, -1)} disabled={idx === 0} className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer">
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => handleMoveStop(idx, 1)} disabled={idx === routeStops.length - 1} className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer">
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteStop(s.id)} className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {routeStops.length === 0 && (
+                    <p className="text-xs text-slate-400 text-center py-6">No stops on this route yet.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Alerts Tab */}
       {tab === 'alerts' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
@@ -475,6 +775,57 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* Create Route Radix Dialog */}
+      <Dialog open={routeDialogOpen} onOpenChange={setRouteDialogOpen}>
+        <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">Create New Bus Route</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Define a new route, then add ordered pickup/drop stops on the map.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateRoute} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Route Name</label>
+              <input
+                type="text"
+                value={newRouteName}
+                onChange={e => setNewRouteName(e.target.value)}
+                placeholder="e.g. Route D - East Campus"
+                required
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Description</label>
+              <input
+                type="text"
+                value={newRouteDesc}
+                onChange={e => setNewRouteDesc(e.target.value)}
+                placeholder="East Gate to Main Campus"
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Route Line Color</label>
+              <input
+                type="color"
+                value={newRouteColor}
+                onChange={e => setNewRouteColor(e.target.value)}
+                className="h-10 w-20 rounded-xl border border-slate-200 cursor-pointer"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingRoute}
+              className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer"
+            >
+              {savingRoute ? 'Creating...' : 'Create Route'}
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

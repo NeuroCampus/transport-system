@@ -56,6 +56,7 @@ interface BusMapProps {
   stops?: Stop[];
   focusBusId?: number | null;
   height?: string;
+  onMapClick?: (lat: number, lng: number) => void;
 }
 
 function makeBusIcon(isConnected: boolean, color: string): google.maps.Symbol {
@@ -81,15 +82,15 @@ function makeStopIcon(): google.maps.Symbol {
   };
 }
 
-export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
+export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick }: BusMapProps) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
   const hasValidKey = Boolean(apiKey && !apiKey.startsWith('your-'));
 
   if (!hasValidKey) {
-    return <LeafletBusMap buses={buses} stops={stops} focusBusId={focusBusId} height={height} />;
+    return <LeafletBusMap buses={buses} stops={stops} focusBusId={focusBusId} height={height} onMapClick={onMapClick} />;
   }
 
-  return <GoogleBusMap apiKey={apiKey} buses={buses} stops={stops} focusBusId={focusBusId} height={height} />;
+  return <GoogleBusMap apiKey={apiKey} buses={buses} stops={stops} focusBusId={focusBusId} height={height} onMapClick={onMapClick} />;
 }
 
 function GoogleBusMap({
@@ -298,13 +299,15 @@ function buildSchoolBusIcon(bus: BusPosition, facingLeft = false): L.DivIcon {
 /**
  * Real interactive OpenStreetMap with OSRM road routing, smooth GPS glide, and live ETA.
  */
-function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
+function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick }: BusMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const busMarkersRef = useRef<Map<number, { marker: L.Marker; lat: number; lng: number; anim?: number }>>(new Map());
   const routeCacheRef = useRef<Map<string, [number, number][]>>(new Map());
   const hasFittedRef = useRef(false);
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -322,6 +325,9 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: Bus
     }).addTo(map);
 
     routeLayerRef.current = L.layerGroup().addTo(map);
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      onMapClickRef.current?.(e.latlng.lat, e.latlng.lng);
+    });
     mapRef.current = map;
 
     return () => {

@@ -77,6 +77,55 @@ export async function fetchRoutesAndStops() {
   return { routes: routes ?? [], stops: stops ?? [] };
 }
 
+export async function createRoute(data: { name: string; description?: string; color?: string }) {
+  const { data: created, error } = await supabase
+    .from('routes')
+    .insert({ name: data.name, description: data.description ?? null, color: data.color || '#0D9488' })
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return created;
+}
+
+export async function deleteRoute(routeId: number) {
+  const { error } = await supabase.from('routes').delete().eq('id', routeId);
+  if (error) throw new Error(error.message);
+}
+
+export async function createStop(data: {
+  route_id: number;
+  name: string;
+  lat: number;
+  lng: number;
+  stop_order: number;
+  radius?: number;
+}) {
+  const { data: created, error } = await supabase
+    .from('stops')
+    .insert({
+      route_id: data.route_id,
+      name: data.name,
+      lat: data.lat,
+      lng: data.lng,
+      stop_order: data.stop_order,
+      radius: data.radius ?? 100,
+    })
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return created;
+}
+
+export async function updateStopOrder(stopId: number, stop_order: number) {
+  const { error } = await supabase.from('stops').update({ stop_order }).eq('id', stopId);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteStop(stopId: number) {
+  const { error } = await supabase.from('stops').delete().eq('id', stopId);
+  if (error) throw new Error(error.message);
+}
+
 export async function fetchBuses() {
   const [{ data: buses }, { data: activeTrips }] = await Promise.all([
     supabase
@@ -200,6 +249,17 @@ export async function endDriverTrip(tripId: number, driverId: string) {
   });
 }
 
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6_371_000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export async function postDriverLocation(params: {
   trip_id: number;
   driver_id: string;
@@ -212,7 +272,7 @@ export async function postDriverLocation(params: {
 
   const { data: trip } = await supabase
     .from('trips')
-    .select('id, bus_id, buses!trips_bus_id_fkey(number)')
+    .select('id, bus_id, route_id, buses!trips_bus_id_fkey(number)')
     .eq('id', trip_id)
     .eq('driver_id', driver_id)
     .eq('status', 'active')
@@ -232,6 +292,50 @@ export async function postDriverLocation(params: {
       tracking_status: 'connected',
     })
     .eq('id', trip_id);
+
+  // Geofence arrival check for stops on this trip's route
+  if (trip.route_id) {
+    const { data: routeStops } = await supabase
+      .from('stops')
+      .select('id, name, lat, lng, radius, stop_order')
+      .eq('route_id', trip.route_id)
+      .order('stop_order', { ascending: true });
+
+    if (routeStops && routeStops.length > 0) {
+      const busNum = (trip as any).buses?.number ?? 'Bus';
+      for (let i = 0; i < routeStops.length; i++) {
+        const stop = routeStops[i];
+        const dist = haversineMeters(lat, lng, stop.lat, stop.lng);
+        const radius = stop.radius ?? 100;
+        if (dist <= radius) {
+          const { data: existingAlert } = await supabase
+            .from('alerts')
+            .select('id')
+            .eq('trip_id', trip_id)
+            .eq('type', 'geofence')
+            .ilike('message', `%[stop:${stop.id}]%`)
+            .maybeSingle();
+
+          if (!existingAlert) {
+            const isFirstStop = i === 0;
+            const coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            await supabase.from('alerts').insert({
+              type: 'geofence',
+              title: isFirstStop
+                ? `🚌 Trip Started — ${busNum} at First Stop (${stop.name})`
+                : `📍 ${busNum} Arrived at ${stop.name}`,
+              message: isFirstStop
+                ? `Bus ${busNum} has started the trip and reached the first stop "${stop.name}" at location (${coords}). [stop:${stop.id}]`
+                : `Bus ${busNum} arrived at "${stop.name}" at location (${coords}). [stop:${stop.id}]`,
+              bus_id: trip.bus_id,
+              trip_id,
+              severity: 'info',
+            });
+          }
+        }
+      }
+    }
+  }
 
   if (battery_level <= 15) {
     const { data: exist } = await supabase
