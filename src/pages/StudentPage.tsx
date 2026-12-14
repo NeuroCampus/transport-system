@@ -206,8 +206,10 @@ export default function StudentDashboard() {
     );
   }
 
-  const activeBuses = buses.filter(b => b.active_trip_id);
-  const myBus = activeBuses.find(b => b.route_id === user.route_id) ?? activeBuses[0];
+  const assignedBuses = user.route_id ? buses.filter(b => b.route_id === user.route_id) : buses;
+  const assignedStops = user.route_id ? stops.filter(s => s.route_id === user.route_id) : stops;
+  const activeBuses = assignedBuses.filter(b => b.active_trip_id);
+  const myBus = activeBuses[0] ?? assignedBuses[0];
   const isReadOnly = Boolean(user.isParentReadOnly);
 
   return (
@@ -262,7 +264,7 @@ export default function StudentDashboard() {
         <StatCard
           title="Active Buses"
           value={activeBuses.length}
-          subtitle={`${buses.length} total fleet buses`}
+          subtitle={user.route_id ? `${assignedBuses.length} bus on your route` : `${buses.length} total fleet buses`}
           variant="primary"
           icon={<Bus className="w-4 h-4 text-[#0B1437]" />}
         />
@@ -282,7 +284,7 @@ export default function StudentDashboard() {
         />
         <StatCard
           title="Route Stops"
-          value={stops.length}
+          value={assignedStops.length}
           subtitle="Mapped pickup points"
           variant="muted"
           icon={<MapPin className="w-4 h-4 text-slate-800" />}
@@ -300,7 +302,8 @@ export default function StudentDashboard() {
             <StatusBadge status={activeBuses.length > 0 ? 'active' : 'inactive'} label={`${activeBuses.length} Live`} />
           </div>
           <BusMap
-            buses={buses.map(b => ({
+            key={user.route_id ?? 'all'}
+            buses={assignedBuses.map(b => ({
               id: b.id,
               bus_number: b.number,
               route_name: b.route_name || 'Route',
@@ -313,7 +316,7 @@ export default function StudentDashboard() {
               battery_level: b.battery_level,
               last_seen: b.last_seen,
             }))}
-            stops={stops}
+            stops={assignedStops}
             focusBusId={focusBusId}
             height="h-80"
           />
