@@ -86,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200/80 flex flex-col transition-transform duration-200 ease-in-out shrink-0 ${
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-[272px] bg-white border-r border-slate-200/80 flex flex-col transition-transform duration-200 ease-in-out shrink-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -123,18 +123,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
                 key={item.path}
                 to={item.path}
                 onClick={onClose}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-full text-sm font-semibold transition-all ${
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-full text-sm font-semibold transition-all whitespace-nowrap ${
                   active
                     ? 'bg-[#0D3833] text-white shadow-sm'
                     : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-2.5 min-w-0">
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.name}</span>
+                  <span className="truncate">{item.name}</span>
                 </span>
                 {item.badge && item.badge > 0 ? (
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
                     active ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700'
                   }`}>
                     {item.badge > 99 ? '99+' : item.badge}
