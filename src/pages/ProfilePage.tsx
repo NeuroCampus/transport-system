@@ -11,6 +11,10 @@ import {
   uploadAvatar as apiUploadAvatar, removeAvatar as apiRemoveAvatar,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { supabase } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 
@@ -42,6 +46,12 @@ export default function ProfilePage() {
   const [parentEmail, setParentEmail] = useState('');
   const [parentSaving, setParentSaving] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    destructive?: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   const fetchLinkedParents = useCallback(async (studentId?: string) => {
     const uid = studentId ?? user?.id;
@@ -68,47 +78,65 @@ export default function ProfilePage() {
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    setProfileSaving(true);
-    try {
-      await updateProfileInfo(user.id, { name, phone, route_id: user.route_id });
-      setUser(prev => prev ? { ...prev, name, phone } : prev);
-      toast.success('Profile updated successfully!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Update failed');
-    } finally {
-      setProfileSaving(false);
-    }
+    setConfirmAction({
+      title: 'Save Profile Changes?',
+      description: 'Update your display name and phone number.',
+      onConfirm: async () => {
+        setProfileSaving(true);
+        try {
+          await updateProfileInfo(user.id, { name, phone, route_id: user.route_id });
+          setUser(prev => prev ? { ...prev, name, phone } : prev);
+          toast.success('Profile updated successfully!');
+        } catch (err: any) {
+          toast.error(err?.message || 'Update failed');
+        } finally {
+          setProfileSaving(false);
+        }
+      },
+    });
   };
 
   const savePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPass !== confirmPass) { toast.error('Passwords do not match'); return; }
     if (newPass.length < 6) { toast.error('Password must be at least 6 characters'); return; }
-    setPassSaving(true);
-    try {
-      await updateCredentials({ password: newPass });
-      setNewPass('');
-      setConfirmPass('');
-      toast.success('Password changed successfully!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to change password');
-    } finally {
-      setPassSaving(false);
-    }
+    setConfirmAction({
+      title: 'Update Password?',
+      description: 'Your account password will be changed immediately.',
+      onConfirm: async () => {
+        setPassSaving(true);
+        try {
+          await updateCredentials({ password: newPass });
+          setNewPass('');
+          setConfirmPass('');
+          toast.success('Password changed successfully!');
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to change password');
+        } finally {
+          setPassSaving(false);
+        }
+      },
+    });
   };
 
   const saveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    setEmailSaving(true);
-    try {
-      await updateCredentials({ email: newEmail });
-      toast.success('Confirmation email sent! Check your inbox.');
-      setNewEmail('');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update email');
-    } finally {
-      setEmailSaving(false);
-    }
+    setConfirmAction({
+      title: 'Update Email Address?',
+      description: `A confirmation link will be sent to ${newEmail}.`,
+      onConfirm: async () => {
+        setEmailSaving(true);
+        try {
+          await updateCredentials({ email: newEmail });
+          toast.success('Confirmation email sent! Check your inbox.');
+          setNewEmail('');
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to update email');
+        } finally {
+          setEmailSaving(false);
+        }
+      },
+    });
   };
 
   const goBack = () => {
@@ -137,16 +165,23 @@ export default function ProfilePage() {
 
   const removeAvatar = async () => {
     if (!user) return;
-    setAvatarUploading(true);
-    try {
-      await apiRemoveAvatar(user.id);
-      setUser(prev => prev ? { ...prev, avatar_url: null } : prev);
-      toast.success('Photo removed.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Remove failed');
-    } finally {
-      setAvatarUploading(false);
-    }
+    setConfirmAction({
+      title: 'Remove Profile Photo?',
+      description: 'Your current profile avatar will be removed.',
+      destructive: true,
+      onConfirm: async () => {
+        setAvatarUploading(true);
+        try {
+          await apiRemoveAvatar(user.id);
+          setUser(prev => prev ? { ...prev, avatar_url: null } : prev);
+          toast.success('Photo removed.');
+        } catch (err: any) {
+          toast.error(err?.message || 'Remove failed');
+        } finally {
+          setAvatarUploading(false);
+        }
+      },
+    });
   };
 
   const linkParent = async (e: React.FormEvent) => {
@@ -168,21 +203,28 @@ export default function ProfilePage() {
 
   const removeParent = async (parentId: string) => {
     if (!user) return;
-    setRemovingId(parentId);
-    try {
-      const { error } = await supabase
-        .from('parent_students')
-        .delete()
-        .eq('student_id', user.id)
-        .eq('parent_id', parentId);
-      if (error) throw new Error(error.message);
-      setLinkedParents(prev => prev.filter(p => p.id !== parentId));
-      toast.success('Parent access removed.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to remove parent');
-    } finally {
-      setRemovingId(null);
-    }
+    setConfirmAction({
+      title: 'Remove Linked Parent?',
+      description: 'This parent will no longer be able to track your bus or view your boarding history.',
+      destructive: true,
+      onConfirm: async () => {
+        setRemovingId(parentId);
+        try {
+          const { error } = await supabase
+            .from('parent_students')
+            .delete()
+            .eq('student_id', user.id)
+            .eq('parent_id', parentId);
+          if (error) throw new Error(error.message);
+          setLinkedParents(prev => prev.filter(p => p.id !== parentId));
+          toast.success('Parent access removed.');
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to remove parent');
+        } finally {
+          setRemovingId(null);
+        }
+      },
+    });
   };
 
   if (authLoading || !user) {
@@ -392,6 +434,36 @@ export default function ProfilePage() {
           </div>
         )}
       </div>
+
+      <AlertDialog open={!!confirmAction} onOpenChange={(o) => { if (!o) setConfirmAction(null); }}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className={confirmAction?.destructive ? 'text-rose-700' : 'text-slate-900'}>
+              {confirmAction?.title}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600">
+              {confirmAction?.description}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                const fn = confirmAction?.onConfirm;
+                setConfirmAction(null);
+                if (fn) await fn();
+              }}
+              className={`rounded-full text-white ${
+                confirmAction?.destructive
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-[#0B1437] hover:bg-[#111f54]'
+              }`}
+            >
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }

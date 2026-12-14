@@ -15,6 +15,10 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import {
@@ -123,6 +127,16 @@ export default function AdminDashboard() {
   const [editStopLat, setEditStopLat] = useState('');
   const [editStopLng, setEditStopLng] = useState('');
   const [editStopRadius, setEditStopRadius] = useState('100');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    type: 'bus' | 'route' | 'stop';
+    id: number;
+    label: string;
+  } | null>(null);
+  const [confirmEditAction, setConfirmEditAction] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -230,9 +244,7 @@ export default function AdminDashboard() {
     setBusDialogOpen(true);
   };
 
-  const handleSaveBus = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!busNumber.trim()) return;
+  const executeSaveBus = async () => {
     setSavingBus(true);
     try {
       const payload = {
@@ -259,14 +271,34 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleInlineBusUpdate = async (busId: number, patch: Parameters<typeof updateBus>[1], label: string) => {
-    try {
-      await updateBus(busId, patch);
-      await fetchAll();
-      toast.success(label);
-    } catch (err: any) {
-      toast.error(err?.message || 'Update failed');
+  const handleSaveBus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!busNumber.trim()) return;
+    if (editingBus) {
+      setConfirmEditAction({
+        title: `Save changes to Bus ${busNumber.trim()}?`,
+        description: 'This will update the bus details and driver/route assignment.',
+        onConfirm: executeSaveBus,
+      });
+      return;
     }
+    await executeSaveBus();
+  };
+
+  const handleInlineBusUpdate = (busId: number, patch: Parameters<typeof updateBus>[1], label: string, busLabel = 'this bus') => {
+    setConfirmEditAction({
+      title: `Update ${busLabel}?`,
+      description: `Confirm applying this change (${label.replace('!', '')}).`,
+      onConfirm: async () => {
+        try {
+          await updateBus(busId, patch);
+          await fetchAll();
+          toast.success(label);
+        } catch (err: any) {
+          toast.error(err?.message || 'Update failed');
+        }
+      },
+    });
   };
 
   const handleDeleteBus = async (busId: number) => {
@@ -279,9 +311,7 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleCreateRoute = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newRouteName.trim()) return;
+  const executeSaveRoute = async () => {
     setSavingRoute(true);
     try {
       if (editingRouteId) {
@@ -304,6 +334,20 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleCreateRoute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRouteName.trim()) return;
+    if (editingRouteId) {
+      setConfirmEditAction({
+        title: `Save changes to ${newRouteName.trim()}?`,
+        description: 'This will update the route name, description, and map color.',
+        onConfirm: executeSaveRoute,
+      });
+      return;
+    }
+    await executeSaveRoute();
+  };
+
   const openEditStop = (s: any) => {
     setEditStopDialog(s);
     setEditStopName(s.name || '');
@@ -321,19 +365,25 @@ export default function AdminDashboard() {
       toast.error('Invalid coordinates: Latitude must be -90 to 90, Longitude -180 to 180.');
       return;
     }
-    try {
-      await updateStop(editStopDialog.id, {
-        name: editStopName.trim(),
-        lat: latNum,
-        lng: lngNum,
-        radius: parseInt(editStopRadius, 10) || 100,
-      });
-      setEditStopDialog(null);
-      await fetchAll();
-      toast.success('Stop updated!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update stop');
-    }
+    setConfirmEditAction({
+      title: `Save changes to Stop "${editStopName.trim()}"?`,
+      description: 'This will update the stop name, coordinates, and geofence radius.',
+      onConfirm: async () => {
+        try {
+          await updateStop(editStopDialog.id, {
+            name: editStopName.trim(),
+            lat: latNum,
+            lng: lngNum,
+            radius: parseInt(editStopRadius, 10) || 100,
+          });
+          setEditStopDialog(null);
+          await fetchAll();
+          toast.success('Stop updated!');
+        } catch (err: any) {
+          toast.error(err?.message || 'Failed to update stop');
+        }
+      },
+    });
   };
 
   const handleDeleteRoute = async (id: number) => {
@@ -562,6 +612,15 @@ export default function AdminDashboard() {
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove stop');
     }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { type, id } = deleteTarget;
+    setDeleteTarget(null);
+    if (type === 'bus') await handleDeleteBus(id);
+    else if (type === 'route') await handleDeleteRoute(id);
+    else if (type === 'stop') await handleDeleteStop(id);
   };
 
   if (authLoading || !user || loading) {
@@ -897,7 +956,7 @@ export default function AdminDashboard() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteBus(b.id)}
+                            onClick={() => setDeleteTarget({ type: 'bus', id: b.id, label: `Bus ${b.number}` })}
                             className="p-1.5 rounded-full text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
                             title="Delete bus"
                           >
@@ -971,7 +1030,10 @@ export default function AdminDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteRoute(Number(selectedRouteId))}
+                    onClick={() => {
+                      const current = routes.find((r: any) => String(r.id) === selectedRouteId);
+                      setDeleteTarget({ type: 'route', id: Number(selectedRouteId), label: current?.name || 'this route' });
+                    }}
                     className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1121,7 +1183,7 @@ export default function AdminDashboard() {
                         <button type="button" onClick={() => openEditStop(s)} className="p-1 text-slate-500 hover:text-[#0B1437] cursor-pointer" title="Edit stop">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" onClick={() => handleDeleteStop(s.id)} className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer" title="Delete stop">
+                        <button type="button" onClick={() => setDeleteTarget({ type: 'stop', id: s.id, label: `Stop "${s.name}"` })} className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer" title="Delete stop">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -1426,6 +1488,53 @@ export default function AdminDashboard() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation AlertDialog */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-rose-700">Delete {deleteTarget?.label}?</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600">
+              {deleteTarget?.type === 'route'
+                ? 'This will permanently delete this route and all of its stops. This action cannot be undone.'
+                : 'This action cannot be undone.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="rounded-full bg-rose-600 text-white hover:bg-rose-700"
+            >
+              Confirm Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* Edit Confirmation AlertDialog */}
+      <AlertDialog open={!!confirmEditAction} onOpenChange={(o) => { if (!o) setConfirmEditAction(null); }}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-slate-900">{confirmEditAction?.title}</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600">
+              {confirmEditAction?.description}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                const fn = confirmEditAction?.onConfirm;
+                setConfirmEditAction(null);
+                if (fn) await fn();
+              }}
+              className="rounded-full bg-[#0B1437] text-white hover:bg-[#111f54]"
+            >
+              Confirm Save
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }

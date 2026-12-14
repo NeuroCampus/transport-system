@@ -44,6 +44,7 @@ export default function DriverDashboard() {
   const [actionLoading, setActionLoading] = useState(false);
   const [sosActive, setSosActive] = useState(false);
   const [confirmStartOpen, setConfirmStartOpen] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [confirmSosOpen, setConfirmSosOpen] = useState(false);
   const [qrData, setQrData] = useState<string | null>(null);
   const [qrExpiresIn, setQrExpiresIn] = useState(120);
@@ -241,6 +242,7 @@ export default function DriverDashboard() {
 
   const endTrip = async () => {
     if (!tripId || !user) return;
+    setConfirmEndOpen(false);
     setActionLoading(true);
     try {
       await endDriverTrip(tripId, user.id);
@@ -371,7 +373,7 @@ export default function DriverDashboard() {
             </button>
           ) : (
             <button
-              onClick={endTrip}
+              onClick={() => setConfirmEndOpen(true)}
               disabled={actionLoading}
               className="bg-white/10 text-white border border-white/20 hover:bg-white/20 font-bold rounded-full px-5 py-2.5 text-xs transition-all flex items-center gap-1.5 cursor-pointer"
             >
@@ -638,6 +640,27 @@ export default function DriverDashboard() {
               className="rounded-full bg-[#0B1437] text-white hover:bg-[#111f54]"
             >
               Confirm Start Trip
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* End Trip Confirmation */}
+      <AlertDialog open={confirmEndOpen} onOpenChange={setConfirmEndOpen}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-slate-900">End Active Trip?</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-500">
+              This will mark Trip #{tripId} as completed and stop live GPS tracking.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={endTrip}
+              className="rounded-full bg-[#0B1437] text-white hover:bg-[#111f54]"
+            >
+              Confirm End Trip
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
