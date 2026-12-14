@@ -7,6 +7,7 @@ import { useRealtime } from '@/hooks/use-realtime';
 import { Clock, CheckCircle, Radio, RefreshCw, ArrowLeft } from 'lucide-react';
 import { fetchTrips } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { formatDateTime12 } from '@/lib/utils';
 
 export default function DriverHistoryPage() {
   const navigate = useNavigate();
@@ -136,8 +137,8 @@ export default function DriverHistoryPage() {
                   <td className="px-6 py-3.5 font-bold text-slate-900">#{t.id}</td>
                   <td className="px-6 py-3.5 text-slate-700 font-medium">{t.bus_number || '—'}</td>
                   <td className="px-6 py-3.5 text-slate-600">{t.route_name || '—'}</td>
-                  <td className="px-6 py-3.5 text-slate-500 text-xs">{t.start_time ? new Date(t.start_time).toLocaleString() : '—'}</td>
-                  <td className="px-6 py-3.5 text-slate-500 text-xs">{t.end_time ? new Date(t.end_time).toLocaleString() : 'In progress'}</td>
+                  <td className="px-6 py-3.5 text-slate-500 text-xs">{formatDateTime12(t.start_time)}</td>
+                  <td className="px-6 py-3.5 text-slate-500 text-xs">{t.end_time ? formatDateTime12(t.end_time) : 'In progress'}</td>
                   <td className="px-6 py-3.5"><StatusBadge status={t.status || 'completed'} /></td>
                 </tr>
               ))}

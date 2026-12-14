@@ -15,6 +15,7 @@ import {
 import { fetchParentDashboard } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
+import { formatDateTime12 } from '@/lib/utils';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -168,7 +169,7 @@ export default function ParentDashboard() {
         <StatCard
           title="Recent Boardings"
           value={studentAttendance.length}
-          subtitle={studentAttendance[0] ? `Last: ${new Date(studentAttendance[0].boarding_time).toLocaleDateString()}` : 'No rides yet'}
+          subtitle={studentAttendance[0] ? `Last: ${formatDateTime12(studentAttendance[0].boarding_time)}` : 'No rides yet'}
           variant="secondary"
           icon={<Users className="w-4 h-4 text-indigo-900" />}
         />
@@ -209,7 +210,7 @@ export default function ParentDashboard() {
                     </div>
                   </div>
                   <span className="text-[11px] font-medium text-slate-500">
-                    {new Date(a.boarding_time).toLocaleString()}
+                    {formatDateTime12(a.boarding_time)}
                   </span>
                 </div>
               ))}

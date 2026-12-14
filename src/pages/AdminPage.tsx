@@ -25,6 +25,7 @@ import {
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
+import { formatDateTime12 } from '@/lib/utils';
 
 let adminCache: {
   stats: any;
@@ -1186,7 +1187,7 @@ export default function AdminDashboard() {
                     <td className="px-6 py-3.5 text-slate-600">{r.bus_number || '—'}</td>
                     <td className="px-6 py-3.5 text-slate-600">{r.route_name || '—'}</td>
                     <td className="px-6 py-3.5 text-slate-600">{r.stop_name || 'QR Scan'}</td>
-                    <td className="px-6 py-3.5 text-slate-500 text-xs">{new Date(r.boarding_time).toLocaleString()}</td>
+                    <td className="px-6 py-3.5 text-slate-500 text-xs">{formatDateTime12(r.boarding_time)}</td>
                   </tr>
                 ))}
                 {attendance.length === 0 && (

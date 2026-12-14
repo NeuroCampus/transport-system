@@ -17,6 +17,7 @@ import {
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
+import { formatDateTime12 } from '@/lib/utils';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -407,7 +408,7 @@ export default function StudentDashboard() {
                       {a.checkout_time ? 'Checked Out' : 'Checked In'}
                     </span>
                     <div className="text-[11px] text-slate-500">
-                      {new Date(a.boarding_time).toLocaleString()}
+                      {formatDateTime12(a.boarding_time)}
                     </div>
                   </div>
                 </div>
