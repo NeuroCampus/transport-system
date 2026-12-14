@@ -105,6 +105,7 @@ export default function AdminDashboard() {
   const [allTrips, setAllTrips] = useState<any[]>(adminCache?.allTrips ?? []);
   const [selectedDriverFilter, setSelectedDriverFilter] = useState<string>('all');
   const [selectedTripForReport, setSelectedTripForReport] = useState<any | null>(null);
+  const [trackingBusId, setTrackingBusId] = useState<number | null>(null);
   const [loading, setLoading] = useState(!adminCache);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -1075,7 +1076,21 @@ export default function AdminDashboard() {
                         <StatusBadge status={b.status || 'active'} />
                       )}
                     </td>
-                    <td className="px-5 py-3.5"><StatusBadge status={b.tracking_status || 'offline'} /></td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <StatusBadge status={b.tracking_status || 'offline'} />
+                        {(b.active_trip_id || b.tracking_status === 'connected' || b.tracking_status === 'live') && (
+                          <button
+                            type="button"
+                            onClick={() => setTrackingBusId(b.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0B1437] text-white text-[11px] font-bold hover:bg-[#111f54] transition-colors cursor-pointer"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            Track Live
+                          </button>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5 text-slate-500 text-xs">{timeAgo(b.last_seen)}</td>
                     {editFleetMode && (
                       <td className="px-5 py-3.5 text-right">
@@ -1961,6 +1976,81 @@ export default function AdminDashboard() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Live Bus Tracking Modal */}
+      {(() => {
+        const trackingBus = trackingBusId !== null ? buses.find((b: any) => b.id === trackingBusId) : null;
+        const trackingStops = trackingBus?.route_id
+          ? stops.filter((s: any) => s.route_id === trackingBus.route_id)
+          : [];
+        return (
+          <Dialog open={trackingBusId !== null} onOpenChange={(o) => { if (!o) setTrackingBusId(null); }}>
+            <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-3xl">
+              <DialogHeader>
+                <div className="flex items-center justify-between gap-3 pr-6">
+                  <div>
+                    <DialogTitle className="text-slate-900 flex items-center gap-2">
+                      <Bus className="w-5 h-5 text-[#0B1437]" />
+                      {trackingBus ? `${trackingBus.number} · Live Tracking` : 'Live Tracking'}
+                    </DialogTitle>
+                    <DialogDescription className="text-slate-500 mt-0.5">
+                      {trackingBus
+                        ? `${trackingBus.route_name || 'Unassigned Route'} · Driver: ${trackingBus.driver_name || 'N/A'}`
+                        : 'Live bus telemetry'}
+                    </DialogDescription>
+                  </div>
+                  {trackingBus && <StatusBadge status={trackingBus.tracking_status || 'connected'} />}
+                </div>
+              </DialogHeader>
+              {trackingBus && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Speed</div>
+                      <div className="text-sm font-bold text-slate-900 mt-0.5">{trackingBus.current_speed ?? 0} km/h</div>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Battery</div>
+                      <div className="text-sm font-bold text-slate-900 mt-0.5">{trackingBus.battery_level ?? 100}%</div>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Last Update</div>
+                      <div className="text-sm font-bold text-slate-900 mt-0.5">{timeAgo(trackingBus.last_seen)}</div>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Coordinates</div>
+                      <div className="text-xs font-bold text-slate-900 mt-1 truncate">
+                        {trackingBus.current_lat != null && trackingBus.current_lng != null
+                          ? `${Number(trackingBus.current_lat).toFixed(4)}, ${Number(trackingBus.current_lng).toFixed(4)}`
+                          : 'Waiting for GPS'}
+                      </div>
+                    </div>
+                  </div>
+                  <BusMap
+                    key={trackingBus.id}
+                    buses={[{
+                      id: trackingBus.id,
+                      bus_number: trackingBus.number,
+                      route_name: trackingBus.route_name || 'Route',
+                      route_color: trackingBus.route_color || '#f59e0b',
+                      current_lat: trackingBus.current_lat,
+                      current_lng: trackingBus.current_lng,
+                      current_speed: trackingBus.current_speed ?? 0,
+                      tracking_status: trackingBus.tracking_status || 'connected',
+                      driver_name: trackingBus.driver_name || 'N/A',
+                      battery_level: trackingBus.battery_level,
+                      last_seen: trackingBus.last_seen,
+                    }]}
+                    stops={trackingStops}
+                    focusBusId={trackingBus.id}
+                    height="h-[380px]"
+                  />
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
     </AppShell>
   );
 }
