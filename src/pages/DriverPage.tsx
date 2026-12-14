@@ -11,10 +11,10 @@ import {
   CheckCircle, QrCode, Radio
 } from 'lucide-react';
 import {
-  getCurrentUser, fetchTrips, fetchRoutesAndStops, postDriverLocation,
+  fetchTrips, fetchRoutesAndStops, postDriverLocation,
   generateQrCode, fetchAttendance, startDriverTrip, endDriverTrip, triggerSosAlert,
-  type UserProfile,
 } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
 
 const GPS_WAYPOINTS = [
   { lat: 12.9340, lng: 77.6230 },
@@ -29,7 +29,7 @@ const GPS_WAYPOINTS = [
 
 export default function DriverDashboard() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const { user, authLoading } = useAuth();
   const [tripActive, setTripActive] = useState(false);
   const [tripId, setTripId] = useState<number | null>(null);
   const [gpsIndex, setGpsIndex] = useState(0);
@@ -59,12 +59,10 @@ export default function DriverDashboard() {
   };
 
   useEffect(() => {
-    getCurrentUser().then(u => {
-      if (!u) { navigate('/'); return; }
-      if (u.role !== 'driver') { navigate('/student'); return; }
-      setUser(u);
-    });
-  }, [navigate]);
+    if (authLoading) return;
+    if (!user) { navigate('/'); return; }
+    if (user.role !== 'driver') { navigate('/student'); return; }
+  }, [authLoading, user, navigate]);
 
   useEffect(() => {
     if (!user) return;
@@ -217,7 +215,7 @@ export default function DriverDashboard() {
     return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}` : `${m}:${sec.toString().padStart(2, '0')}`;
   };
 
-  if (loading || !user) {
+  if (authLoading || loading || !user) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />

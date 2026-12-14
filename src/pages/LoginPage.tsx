@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Shield, Bus, MapPin, QrCode, ShieldAlert } from 'lucide-react';
-import { getCurrentUser, signInWithEmail } from '@/src/lib/api';
+import { signInWithEmail } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@college.edu', password: 'admin123' },
@@ -19,6 +20,7 @@ function routeForRole(role: string) {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { user, setUser } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -26,18 +28,17 @@ export default function LoginPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getCurrentUser().then((user) => {
-      if (user) navigate(routeForRole(user.role), { replace: true });
-    });
-  }, [navigate]);
+    if (user) navigate(routeForRole(user.role), { replace: true });
+  }, [user, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const user = await signInWithEmail(email, password);
-      navigate(routeForRole(user.role));
+      const loggedIn = await signInWithEmail(email, password);
+      setUser(loggedIn);
+      navigate(routeForRole(loggedIn.role));
     } catch (err: any) {
       setError(err?.message || 'Login failed');
     } finally {

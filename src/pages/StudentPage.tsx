@@ -12,9 +12,10 @@ import {
   Bus, MapPin, Clock, Battery, QrCode, CheckCircle, AlertTriangle, RefreshCw, Navigation
 } from 'lucide-react';
 import {
-  getCurrentUser, fetchBuses, fetchRoutesAndStops, fetchAttendance,
-  validateQrCode, markManualAttendance, type UserProfile,
+  fetchBuses, fetchRoutesAndStops, fetchAttendance,
+  validateQrCode, markManualAttendance,
 } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -26,7 +27,7 @@ function timeAgo(ts: string | null): string {
 
 export default function StudentDashboard() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const { user, authLoading } = useAuth();
   const [buses, setBuses] = useState<any[]>([]);
   const [stops, setStops] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
@@ -46,12 +47,10 @@ export default function StudentDashboard() {
   const scanIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    getCurrentUser().then(u => {
-      if (!u) { navigate('/'); return; }
-      if (u.role !== 'student') { navigate('/admin'); return; }
-      setUser(u);
-    });
-  }, [navigate]);
+    if (authLoading) return;
+    if (!user) { navigate('/'); return; }
+    if (user.role !== 'student') { navigate('/admin'); return; }
+  }, [authLoading, user, navigate]);
 
   const fetchData = useCallback(async () => {
     if (!user) return;
@@ -185,7 +184,7 @@ export default function StudentDashboard() {
     }
   };
 
-  if (loading || !user) {
+  if (authLoading || loading || !user) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />

@@ -12,7 +12,8 @@ import {
   Bus, MapPin, Clock, Users, CheckCircle, Bell, BatteryLow,
   Navigation, RefreshCw, XCircle, Shield
 } from 'lucide-react';
-import { getCurrentUser, fetchParentDashboard, type UserProfile } from '@/src/lib/api';
+import { fetchParentDashboard } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -29,7 +30,7 @@ const ALERT_ICON: Record<string, any> = {
 
 export default function ParentDashboard() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const { user, authLoading } = useAuth();
   const [data, setData] = useState<{
     students: any[]; buses: any[]; stops: any[]; attendance: any[]; alerts: any[];
   }>({ students: [], buses: [], stops: [], attendance: [], alerts: [] });
@@ -38,17 +39,14 @@ export default function ParentDashboard() {
   const [selectedStudent, setSelectedStudent] = useState<string | null>(null);
 
   useEffect(() => {
-    getCurrentUser().then(u => {
-      if (!u) { navigate('/'); return; }
-      if (u.role !== 'parent') {
-        if (u.role === 'admin' || u.role === 'transport_head') navigate('/admin', { replace: true });
-        else if (u.role === 'driver') navigate('/driver', { replace: true });
-        else navigate('/student', { replace: true });
-        return;
-      }
-      setUser(u);
-    });
-  }, [navigate]);
+    if (authLoading) return;
+    if (!user) { navigate('/'); return; }
+    if (user.role !== 'parent') {
+      if (user.role === 'admin' || user.role === 'transport_head') navigate('/admin', { replace: true });
+      else if (user.role === 'driver') navigate('/driver', { replace: true });
+      else navigate('/student', { replace: true });
+    }
+  }, [authLoading, user, navigate]);
 
   const fetchData = useCallback(async () => {
     if (!user) return;
@@ -79,7 +77,7 @@ export default function ParentDashboard() {
     setRefreshing(false);
   };
 
-  if (loading || !user) {
+  if (authLoading || loading || !user) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />

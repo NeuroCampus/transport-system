@@ -11,10 +11,18 @@ import {
   Shield, BatteryLow, Clock, RefreshCw, Download, Navigation
 } from 'lucide-react';
 import {
-  getCurrentUser, fetchAdminStats, fetchBuses, fetchRoutesAndStops,
+  fetchAdminStats, fetchBuses, fetchRoutesAndStops,
   fetchAlerts, fetchAttendance, markAlertRead as apiMarkAlertRead,
-  type UserProfile,
 } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
+
+let adminCache: {
+  stats: any;
+  buses: any[];
+  stops: any[];
+  alerts: any[];
+  attendance: any[];
+} | null = null;
 
 const MOCK_CHART_DATA = [
   { time: '6AM', students: 12, trips: 1 },
@@ -52,24 +60,22 @@ export default function AdminDashboard() {
   const tabParam = (searchParams.get('tab') as Tab) || 'overview';
   const tab: Tab = ['overview', 'fleet', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
 
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [stats, setStats] = useState<any>(null);
-  const [buses, setBuses] = useState<any[]>([]);
-  const [stops, setStops] = useState<any[]>([]);
-  const [alerts, setAlerts] = useState<any[]>([]);
-  const [attendance, setAttendance] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user, authLoading } = useAuth();
+  const [stats, setStats] = useState<any>(adminCache?.stats ?? null);
+  const [buses, setBuses] = useState<any[]>(adminCache?.buses ?? []);
+  const [stops, setStops] = useState<any[]>(adminCache?.stops ?? []);
+  const [alerts, setAlerts] = useState<any[]>(adminCache?.alerts ?? []);
+  const [attendance, setAttendance] = useState<any[]>(adminCache?.attendance ?? []);
+  const [loading, setLoading] = useState(!adminCache);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    getCurrentUser().then(u => {
-      if (!u) { navigate('/'); return; }
-      if (u.role === 'student') { navigate('/student'); return; }
-      if (u.role === 'driver') { navigate('/driver'); return; }
-      if (u.role === 'parent') { navigate('/parent'); return; }
-      setUser(u);
-    });
-  }, [navigate]);
+    if (authLoading) return;
+    if (!user) { navigate('/'); return; }
+    if (user.role === 'student') { navigate('/student'); return; }
+    if (user.role === 'driver') { navigate('/driver'); return; }
+    if (user.role === 'parent') { navigate('/parent'); return; }
+  }, [authLoading, user, navigate]);
 
   const fetchAll = useCallback(async () => {
     if (!user) return;
@@ -80,6 +86,13 @@ export default function AdminDashboard() {
       fetchAlerts(),
       fetchAttendance(user),
     ]);
+    adminCache = {
+      stats: statsData,
+      buses: busesData,
+      stops: routeData.stops || [],
+      alerts: alertsData,
+      attendance: attData,
+    };
     setStats(statsData);
     setBuses(busesData);
     setStops(routeData.stops || []);
@@ -89,7 +102,7 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    if (!adminCache) setLoading(true);
     fetchAll().finally(() => setLoading(false));
     const i = setInterval(fetchAll, 30_000);
     return () => clearInterval(i);
@@ -128,7 +141,7 @@ export default function AdminDashboard() {
     setRefreshing(false);
   };
 
-  if (loading || !user) {
+  if (authLoading || !user || loading) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />

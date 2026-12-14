@@ -7,10 +7,10 @@ import {
   UserPlus, Trash2, Users, Camera, X
 } from 'lucide-react';
 import {
-  getCurrentUser, updateProfileInfo, updateCredentials,
+  updateProfileInfo, updateCredentials,
   uploadAvatar as apiUploadAvatar, removeAvatar as apiRemoveAvatar,
-  type UserProfile,
 } from '@/src/lib/api';
+import { useAuth } from '@/src/context/AuthContext';
 import { supabase } from '@/lib/supabase/client';
 
 interface LinkedParent {
@@ -20,8 +20,7 @@ interface LinkedParent {
 
 export default function ProfilePage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, authLoading, setUser } = useAuth();
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -68,15 +67,12 @@ export default function ProfilePage() {
   }, [user?.id]);
 
   useEffect(() => {
-    getCurrentUser().then(u => {
-      if (!u) { navigate('/'); return; }
-      setUser(u);
-      setName(u.name);
-      setPhone(u.phone || '');
-      if (u.role === 'student') fetchLinkedParents(u.id);
-      setLoading(false);
-    });
-  }, [navigate, fetchLinkedParents]);
+    if (authLoading) return;
+    if (!user) { navigate('/'); return; }
+    setName(user.name);
+    setPhone(user.phone || '');
+    if (user.role === 'student') fetchLinkedParents(user.id);
+  }, [authLoading, user, navigate, fetchLinkedParents]);
 
   const flash = (setMsg: (m: string) => void, setOk: (b: boolean) => void, msg: string, ok: boolean) => {
     setMsg(msg);
@@ -205,7 +201,7 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading || !user) {
+  if (authLoading || !user) {
     return (
       <div className="min-h-screen bg-[#f0f4f8] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-slate-200 border-t-[#0B1437] rounded-full animate-spin" />
