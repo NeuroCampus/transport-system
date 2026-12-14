@@ -16,26 +16,15 @@ import {
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 
-const GPS_WAYPOINTS = [
-  { lat: 12.9340, lng: 77.6230 },
-  { lat: 12.9352, lng: 77.6245 },
-  { lat: 12.9364, lng: 77.6258 },
-  { lat: 12.9378, lng: 77.6280 },
-  { lat: 12.9390, lng: 77.6295 },
-  { lat: 12.9401, lng: 77.6310 },
-  { lat: 12.9415, lng: 77.6322 },
-  { lat: 12.9430, lng: 77.6340 },
-];
-
 export default function DriverDashboard() {
   const navigate = useNavigate();
   const { user, authLoading } = useAuth();
   const [tripActive, setTripActive] = useState(false);
   const [tripId, setTripId] = useState<number | null>(null);
-  const [gpsIndex, setGpsIndex] = useState(0);
-  const [currentPos, setCurrentPos] = useState(GPS_WAYPOINTS[0]);
+  const [tripStartTime, setTripStartTime] = useState<string | null>(null);
+  const [currentPos, setCurrentPos] = useState<{ lat: number; lng: number } | null>(null);
   const [speed, setSpeed] = useState(0);
-  const [battery, setBattery] = useState(88);
+  const [battery, setBattery] = useState<number | null>(null);
   const [tripDuration, setTripDuration] = useState(0);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [stops, setStops] = useState<any[]>([]);
@@ -47,7 +36,8 @@ export default function DriverDashboard() {
   const [qrData, setQrData] = useState<string | null>(null);
   const [qrExpiresIn, setQrExpiresIn] = useState(120);
 
-  const gpsTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastSentRef = useRef<number>(0);
+  const batteryRef = useRef<number | null>(null);
   const tripTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrCountdown = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -64,49 +54,100 @@ export default function DriverDashboard() {
     if (user.role !== 'driver') { navigate('/student'); return; }
   }, [authLoading, user, navigate]);
 
+  // Read real device battery level if browser supports Battery Status API
+  useEffect(() => {
+    const nav = navigator as Navigator & { getBattery?: () => Promise<{ level: number; addEventListener: (e: string, cb: () => void) => void; removeEventListener: (e: string, cb: () => void) => void }> };
+    if (!nav.getBattery) return;
+    let batManager: Awaited<ReturnType<NonNullable<typeof nav.getBattery>>> | null = null;
+    const syncBattery = () => {
+      if (!batManager) return;
+      const pct = Math.round(batManager.level * 100);
+      batteryRef.current = pct;
+      setBattery(pct);
+    };
+    nav.getBattery().then((bm) => {
+      batManager = bm;
+      syncBattery();
+      bm.addEventListener('levelchange', syncBattery);
+    }).catch(() => {});
+    return () => {
+      if (batManager) batManager.removeEventListener('levelchange', syncBattery);
+    };
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     fetchTrips(user, 'active').then(trips => {
       const myTrip = trips.find((t: any) => t.driver_id === user.id && t.status === 'active');
-      if (myTrip) { setTripId(myTrip.id); setTripActive(true); }
+      if (myTrip) {
+        setTripId(myTrip.id);
+        setTripActive(true);
+        setTripStartTime(myTrip.start_time ?? null);
+        if (myTrip.current_lat != null && myTrip.current_lng != null) {
+          setCurrentPos({ lat: myTrip.current_lat, lng: myTrip.current_lng });
+        }
+        if (myTrip.current_speed != null) {
+          setSpeed(Math.round(myTrip.current_speed));
+        }
+      }
       setLoading(false);
     });
     fetchRoutesAndStops().then(d => setStops(d.stops || []));
   }, [user]);
 
+  // Real device GPS tracking + real elapsed duration from tripStartTime
   useEffect(() => {
     if (!tripActive || !tripId || !user) return;
 
-    gpsTimer.current = setInterval(() => {
-      setGpsIndex(prev => {
-        const next = (prev + 1) % GPS_WAYPOINTS.length;
-        const pos = GPS_WAYPOINTS[next];
-        setCurrentPos(pos);
-        const spd = Math.floor(Math.random() * 20) + 25;
-        setSpeed(spd);
-        setBattery(b => {
-          const nextBat = Math.max(10, Math.round(b - Math.random() * 0.3));
+    const updateDuration = () => {
+      if (!tripStartTime) {
+        setTripDuration(d => d + 1);
+      } else {
+        const secs = Math.max(0, Math.floor((Date.now() - new Date(tripStartTime).getTime()) / 1000));
+        setTripDuration(secs);
+      }
+    };
+    updateDuration();
+    tripTimer.current = setInterval(updateDuration, 1000);
+
+    if (!('geolocation' in navigator)) {
+      showMsg('Geolocation is not supported by this browser.', 'error');
+      return () => {
+        if (tripTimer.current) clearInterval(tripTimer.current);
+      };
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const { latitude, longitude, speed: rawSpeed } = position.coords;
+        const kmh = rawSpeed != null && rawSpeed >= 0 ? Math.round(rawSpeed * 3.6) : 0;
+        setCurrentPos({ lat: latitude, lng: longitude });
+        setSpeed(kmh);
+
+        const now = Date.now();
+        if (now - lastSentRef.current >= 4000) {
+          lastSentRef.current = now;
           postDriverLocation({
             trip_id: tripId,
             driver_id: user.id,
-            lat: pos.lat,
-            lng: pos.lng,
-            speed: spd,
-            battery_level: nextBat,
+            lat: latitude,
+            lng: longitude,
+            speed: kmh,
+            battery_level: batteryRef.current ?? 100,
           }).catch(() => {});
-          return nextBat;
-        });
-        return next;
-      });
-    }, 5000);
-
-    tripTimer.current = setInterval(() => setTripDuration(d => d + 1), 1000);
+        }
+      },
+      (err) => {
+        showMsg(`GPS error: ${err.message}`, 'error');
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    );
 
     return () => {
-      if (gpsTimer.current) clearInterval(gpsTimer.current);
+      navigator.geolocation.clearWatch(watchId);
       if (tripTimer.current) clearInterval(tripTimer.current);
     };
-  }, [tripActive, tripId, user]);
+  }, [tripActive, tripId, tripStartTime, user]);
 
   useEffect(() => {
     if (!tripActive) {
@@ -159,11 +200,11 @@ export default function DriverDashboard() {
       const newTripId = await startDriverTrip(user.id);
       setTripId(newTripId);
       setTripActive(true);
-      setGpsIndex(0);
-      setCurrentPos(GPS_WAYPOINTS[0]);
+      setTripStartTime(new Date().toISOString());
       setTripDuration(0);
       setSpeed(0);
-      showMsg('Trip started! GPS simulation active.');
+      lastSentRef.current = 0;
+      showMsg('Trip started! Live GPS tracking active.');
     } catch (err: any) {
       showMsg(err?.message || 'Failed to start trip', 'error');
     } finally {
@@ -178,9 +219,9 @@ export default function DriverDashboard() {
       await endDriverTrip(tripId, user.id);
       setTripActive(false);
       setTripId(null);
+      setTripStartTime(null);
       setSpeed(0);
       setTripDuration(0);
-      if (gpsTimer.current) clearInterval(gpsTimer.current);
       if (tripTimer.current) clearInterval(tripTimer.current);
       showMsg('Trip ended successfully.');
     } catch {
@@ -198,8 +239,8 @@ export default function DriverDashboard() {
         user,
         trip_id: tripId,
         message: 'Driver triggered SOS. Immediate assistance required.',
-        lat: currentPos.lat,
-        lng: currentPos.lng,
+        lat: currentPos?.lat,
+        lng: currentPos?.lng,
       });
       showMsg('SOS alert sent to admin!', 'success');
     } catch {
@@ -235,7 +276,9 @@ export default function DriverDashboard() {
             Hi, {user.name}!
           </h1>
           <p className="text-sm text-slate-300 mt-1">
-            {tripActive ? `Active Trip #${tripId} · GPS Waypoint ${gpsIndex + 1}/${GPS_WAYPOINTS.length}` : 'Ready to start your scheduled campus route'}
+            {tripActive
+              ? `Active Trip #${tripId} · ${currentPos ? 'Live device GPS connected' : 'Waiting for GPS fix…'}`
+              : 'Ready to start your scheduled campus route'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -291,7 +334,7 @@ export default function DriverDashboard() {
         <StatCard
           title="Current Speed"
           value={`${speed} km/h`}
-          subtitle={`${currentPos.lat.toFixed(4)}, ${currentPos.lng.toFixed(4)}`}
+          subtitle={currentPos ? `${currentPos.lat.toFixed(4)}, ${currentPos.lng.toFixed(4)}` : 'Acquiring GPS…'}
           variant="accent"
           icon={<Navigation className="w-4 h-4 text-sky-900" />}
         />
@@ -304,9 +347,9 @@ export default function DriverDashboard() {
         />
         <StatCard
           title="Device Battery"
-          value={`${battery}%`}
+          value={battery != null ? `${battery}%` : 'N/A'}
           subtitle={`${attendance.length} students boarded`}
-          variant={battery <= 20 ? 'danger' : 'muted'}
+          variant={battery != null && battery <= 20 ? 'danger' : 'muted'}
           icon={<Battery className="w-4 h-4 text-slate-800" />}
         />
       </div>
@@ -319,10 +362,13 @@ export default function DriverDashboard() {
               <h2 className="text-base font-bold text-slate-900">Live Route Map</h2>
               <p className="text-xs text-slate-500">Your current GPS position &amp; stops</p>
             </div>
-            <StatusBadge status={tripActive ? 'connected' : 'inactive'} label={tripActive ? 'GPS Active' : 'Standby'} />
+            <StatusBadge
+              status={tripActive && currentPos ? 'connected' : 'inactive'}
+              label={tripActive ? (currentPos ? 'GPS Active' : 'Acquiring GPS') : 'Standby'}
+            />
           </div>
           <BusMap
-            buses={tripActive ? [{
+            buses={tripActive && currentPos ? [{
               id: tripId || 1,
               bus_number: 'My Bus',
               route_name: 'Active Route',
