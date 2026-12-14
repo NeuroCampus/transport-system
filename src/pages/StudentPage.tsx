@@ -42,8 +42,6 @@ export default function StudentDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [focusBusId, setFocusBusId] = useState<number | null>(null);
   const [checkingIn, setCheckingIn] = useState(false);
-  const [checkInMsg, setCheckInMsg] = useState('');
-  const [liveAlert, setLiveAlert] = useState<{ title: string; message: string } | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanMode, setScanMode] = useState<'checkin' | 'checkout'>('checkin');
@@ -94,7 +92,6 @@ export default function StudentDashboard() {
         if (alert.type === 'geofence' || alert.type === 'delay' || alert.type === 'info') {
           const title = alert.title || 'Transit Update';
           const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
-          setLiveAlert({ title, message });
           toast.info(title, { description: message });
           if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
             try { new Notification(title, { body: message }); } catch { /* ignore */ }
@@ -245,25 +242,6 @@ export default function StudentDashboard() {
           </button>
         </div>
       </div>
-
-      {liveAlert && (
-        <div className="px-5 py-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-[#0B1437] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Bell className="w-4 h-4 text-blue-700 shrink-0" />
-            <div>
-              <div className="text-xs font-bold">{liveAlert.title}</div>
-              <div className="text-xs text-slate-600">{liveAlert.message}</div>
-            </div>
-          </div>
-          <button onClick={() => setLiveAlert(null)} className="text-xs font-bold text-slate-500 hover:text-slate-900">Dismiss</button>
-        </div>
-      )}
-
-      {checkInMsg && (
-        <div className="px-5 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">
-          {checkInMsg}
-        </div>
-      )}
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

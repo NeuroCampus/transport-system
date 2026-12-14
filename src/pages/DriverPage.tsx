@@ -14,6 +14,11 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { toast } from 'sonner';
+import {
   fetchTrips, fetchRoutesAndStops, fetchBuses, postDriverLocation,
   generateQrCode, fetchAttendance, startDriverTrip, endDriverTrip, triggerSosAlert,
 } from '@/src/lib/api';
@@ -38,8 +43,8 @@ export default function DriverDashboard() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [sosActive, setSosActive] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [msgType, setMsgType] = useState<'success' | 'error'>('success');
+  const [confirmStartOpen, setConfirmStartOpen] = useState(false);
+  const [confirmSosOpen, setConfirmSosOpen] = useState(false);
   const [qrData, setQrData] = useState<string | null>(null);
   const [qrExpiresIn, setQrExpiresIn] = useState(120);
 
@@ -48,12 +53,6 @@ export default function DriverDashboard() {
   const tripTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrCountdown = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const showMsg = (text: string, type: 'success' | 'error' = 'success') => {
-    setMsg(text);
-    setMsgType(type);
-    setTimeout(() => setMsg(''), 4000);
-  };
 
   useEffect(() => {
     if (authLoading) return;
@@ -134,7 +133,7 @@ export default function DriverDashboard() {
     tripTimer.current = setInterval(updateDuration, 1000);
 
     if (!('geolocation' in navigator)) {
-      showMsg('Geolocation is not supported by this browser.', 'error');
+      toast.error('Geolocation is not supported by this browser.');
       return () => {
         if (tripTimer.current) clearInterval(tripTimer.current);
       };
@@ -161,7 +160,7 @@ export default function DriverDashboard() {
         }
       },
       (err) => {
-        showMsg(`GPS error: ${err.message}`, 'error');
+        toast.error(`GPS error: ${err.message}`);
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
     );
@@ -221,6 +220,7 @@ export default function DriverDashboard() {
 
   const startTrip = async () => {
     if (!user) return;
+    setConfirmStartOpen(false);
     setActionLoading(true);
     try {
       const newTripId = await startDriverTrip(user.id);
@@ -231,9 +231,9 @@ export default function DriverDashboard() {
       setSpeed(0);
       lastSentRef.current = 0;
       loadTrips();
-      showMsg('Trip started! Live GPS tracking active.');
+      toast.success('Trip started! Live GPS tracking active.');
     } catch (err: any) {
-      showMsg(err?.message || 'Failed to start trip', 'error');
+      toast.error(err?.message || 'Failed to start trip');
     } finally {
       setActionLoading(false);
     }
@@ -251,16 +251,17 @@ export default function DriverDashboard() {
       setTripDuration(0);
       if (tripTimer.current) clearInterval(tripTimer.current);
       loadTrips();
-      showMsg('Trip ended successfully.');
+      toast.success('Trip ended successfully.');
     } catch {
-      showMsg('Failed to end trip', 'error');
+      toast.error('Failed to end trip');
     } finally {
       setActionLoading(false);
     }
   };
 
   const triggerSOS = async () => {
-    if (!tripId || !user) { showMsg('Start a trip first', 'error'); return; }
+    if (!tripId || !user) { toast.error('Start a trip first'); return; }
+    setConfirmSosOpen(false);
     setSosActive(true);
     try {
       await triggerSosAlert({
@@ -270,9 +271,9 @@ export default function DriverDashboard() {
         lat: currentPos?.lat,
         lng: currentPos?.lng,
       });
-      showMsg('SOS alert sent to admin!', 'success');
+      toast.success('SOS alert sent to admin!');
     } catch {
-      showMsg('SOS failed', 'error');
+      toast.error('SOS failed');
     }
     setTimeout(() => setSosActive(false), 5000);
   };
@@ -360,7 +361,7 @@ export default function DriverDashboard() {
           )}
           {!tripActive ? (
             <button
-              onClick={startTrip}
+              onClick={() => setConfirmStartOpen(true)}
               disabled={actionLoading || busUnavailable}
               className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 cursor-pointer"
               title={busUnavailable ? `Bus is ${assignedBus?.status || 'unassigned'}` : 'Start Trip'}
@@ -379,7 +380,10 @@ export default function DriverDashboard() {
             </button>
           )}
           <button
-            onClick={triggerSOS}
+            onClick={() => {
+              if (!tripId) { toast.error('Start a trip first'); return; }
+              setConfirmSosOpen(true);
+            }}
             disabled={sosActive}
             className="bg-rose-600 text-white font-bold rounded-full px-5 py-2.5 text-xs hover:bg-rose-700 transition-all flex items-center gap-1.5 cursor-pointer"
           >
@@ -394,16 +398,6 @@ export default function DriverDashboard() {
           {!assignedBus
             ? 'No bus is assigned to your account yet. Ask an Admin to assign a bus.'
             : `Bus ${assignedBus.number} is currently marked as "${assignedBus.status}". Trips can only be started when the bus status is Active.`}
-        </div>
-      )}
-
-      {msg && (
-        <div className={`px-5 py-3 rounded-2xl border text-sm font-semibold ${
-          msgType === 'error'
-            ? 'bg-rose-50 border-rose-200 text-rose-700'
-            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-        }`}>
-          {msg}
         </div>
       )}
 
@@ -628,6 +622,47 @@ export default function DriverDashboard() {
           </div>
         </div>
       </div>
+      {/* Start Trip Confirmation */}
+      <AlertDialog open={confirmStartOpen} onOpenChange={setConfirmStartOpen}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-slate-900">Start Trip?</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-500">
+              Start a new trip for <strong>{assignedBus?.number || 'your bus'}</strong> ({assignedBus?.route_name || 'Assigned Route'})? Live GPS tracking and QR boarding will begin immediately.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={startTrip}
+              className="rounded-full bg-[#0B1437] text-white hover:bg-[#111f54]"
+            >
+              Confirm Start Trip
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Emergency SOS Confirmation */}
+      <AlertDialog open={confirmSosOpen} onOpenChange={setConfirmSosOpen}>
+        <AlertDialogContent className="rounded-3xl bg-white border-slate-200">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-rose-700">Trigger Emergency SOS?</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600">
+              This will immediately send a critical SOS alert with your live GPS coordinates to the Admin and Transport Head.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full border-slate-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={triggerSOS}
+              className="rounded-full bg-rose-600 text-white hover:bg-rose-700"
+            >
+              Send SOS Alert
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }

@@ -779,3 +779,45 @@ export async function checkOutAttendance(attendanceId: number, studentId: string
 
   if (error) throw new Error(error.message);
 }
+
+export async function fetchTripAttendanceReport(tripId: number, routeId: number | null) {
+  let studentsQuery = supabase
+    .from('profiles')
+    .select('id, name, phone, route_id')
+    .eq('role', 'student')
+    .order('name');
+
+  if (routeId != null) {
+    studentsQuery = studentsQuery.eq('route_id', routeId);
+  }
+
+  const [{ data: students }, { data: records }] = await Promise.all([
+    studentsQuery,
+    supabase
+      .from('attendance')
+      .select('id, student_id, boarding_time, checkout_time')
+      .eq('trip_id', tripId),
+  ]);
+
+  const attMap = new Map<string, any>();
+  for (const r of records ?? []) {
+    attMap.set(r.student_id, r);
+  }
+
+  return (students ?? []).map((s: any) => {
+    const att = attMap.get(s.id);
+    const status: 'checked_in' | 'checked_out' | 'absent' = !att
+      ? 'absent'
+      : att.checkout_time
+      ? 'checked_out'
+      : 'checked_in';
+    return {
+      student_id: s.id,
+      student_name: s.name,
+      phone: s.phone,
+      status,
+      boarding_time: att?.boarding_time ?? null,
+      checkout_time: att?.checkout_time ?? null,
+    };
+  });
+}

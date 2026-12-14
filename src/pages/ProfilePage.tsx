@@ -12,6 +12,7 @@ import {
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { supabase } from '@/lib/supabase/client';
+import { toast } from 'sonner';
 
 interface LinkedParent {
   id: string;
@@ -25,31 +26,21 @@ export default function ProfilePage() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
-  const [profileMsg, setProfileMsg] = useState('');
-  const [profileOk, setProfileOk] = useState(false);
 
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [passSaving, setPassSaving] = useState(false);
-  const [passMsg, setPassMsg] = useState('');
-  const [passOk, setPassOk] = useState(false);
 
   const [newEmail, setNewEmail] = useState('');
   const [emailSaving, setEmailSaving] = useState(false);
-  const [emailMsg, setEmailMsg] = useState('');
-  const [emailOk, setEmailOk] = useState(false);
 
   const [avatarUploading, setAvatarUploading] = useState(false);
-  const [avatarMsg, setAvatarMsg] = useState('');
-  const [avatarOk, setAvatarOk] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [linkedParents, setLinkedParents] = useState<LinkedParent[]>([]);
   const [parentEmail, setParentEmail] = useState('');
   const [parentSaving, setParentSaving] = useState(false);
-  const [parentMsg, setParentMsg] = useState('');
-  const [parentOk, setParentOk] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
   const fetchLinkedParents = useCallback(async (studentId?: string) => {
@@ -74,12 +65,6 @@ export default function ProfilePage() {
     if (user.role === 'student') fetchLinkedParents(user.id);
   }, [authLoading, user, navigate, fetchLinkedParents]);
 
-  const flash = (setMsg: (m: string) => void, setOk: (b: boolean) => void, msg: string, ok: boolean) => {
-    setMsg(msg);
-    setOk(ok);
-    setTimeout(() => { setMsg(''); setOk(false); }, 4000);
-  };
-
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -87,9 +72,9 @@ export default function ProfilePage() {
     try {
       await updateProfileInfo(user.id, { name, phone, route_id: user.route_id });
       setUser(prev => prev ? { ...prev, name, phone } : prev);
-      flash(setProfileMsg, setProfileOk, 'Profile updated successfully!', true);
+      toast.success('Profile updated successfully!');
     } catch (err: any) {
-      flash(setProfileMsg, setProfileOk, err?.message || 'Update failed', false);
+      toast.error(err?.message || 'Update failed');
     } finally {
       setProfileSaving(false);
     }
@@ -97,16 +82,16 @@ export default function ProfilePage() {
 
   const savePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPass !== confirmPass) { flash(setPassMsg, setPassOk, 'Passwords do not match', false); return; }
-    if (newPass.length < 6) { flash(setPassMsg, setPassOk, 'Password must be at least 6 characters', false); return; }
+    if (newPass !== confirmPass) { toast.error('Passwords do not match'); return; }
+    if (newPass.length < 6) { toast.error('Password must be at least 6 characters'); return; }
     setPassSaving(true);
     try {
       await updateCredentials({ password: newPass });
       setNewPass('');
       setConfirmPass('');
-      flash(setPassMsg, setPassOk, 'Password changed successfully!', true);
+      toast.success('Password changed successfully!');
     } catch (err: any) {
-      flash(setPassMsg, setPassOk, err?.message || 'Failed to change password', false);
+      toast.error(err?.message || 'Failed to change password');
     } finally {
       setPassSaving(false);
     }
@@ -117,10 +102,10 @@ export default function ProfilePage() {
     setEmailSaving(true);
     try {
       await updateCredentials({ email: newEmail });
-      flash(setEmailMsg, setEmailOk, 'Confirmation email sent! Check your inbox.', true);
+      toast.success('Confirmation email sent! Check your inbox.');
       setNewEmail('');
     } catch (err: any) {
-      flash(setEmailMsg, setEmailOk, err?.message || 'Failed to update email', false);
+      toast.error(err?.message || 'Failed to update email');
     } finally {
       setEmailSaving(false);
     }
@@ -138,13 +123,12 @@ export default function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file || !user) return;
     setAvatarUploading(true);
-    setAvatarMsg('');
     try {
       const url = await apiUploadAvatar(user.id, file);
       setUser(prev => prev ? { ...prev, avatar_url: url } : prev);
-      flash(setAvatarMsg, setAvatarOk, 'Profile photo updated!', true);
+      toast.success('Profile photo updated!');
     } catch (err: any) {
-      flash(setAvatarMsg, setAvatarOk, err?.message || 'Upload failed', false);
+      toast.error(err?.message || 'Upload failed');
     } finally {
       setAvatarUploading(false);
       if (avatarInputRef.current) avatarInputRef.current.value = '';
@@ -157,9 +141,9 @@ export default function ProfilePage() {
     try {
       await apiRemoveAvatar(user.id);
       setUser(prev => prev ? { ...prev, avatar_url: null } : prev);
-      flash(setAvatarMsg, setAvatarOk, 'Photo removed.', true);
+      toast.success('Photo removed.');
     } catch (err: any) {
-      flash(setAvatarMsg, setAvatarOk, err?.message || 'Remove failed', false);
+      toast.error(err?.message || 'Remove failed');
     } finally {
       setAvatarUploading(false);
     }
@@ -174,9 +158,9 @@ export default function ProfilePage() {
       if (error) throw new Error(error.message);
       setParentEmail('');
       await fetchLinkedParents(user.id);
-      flash(setParentMsg, setParentOk, 'Parent linked!', true);
+      toast.success('Parent linked!');
     } catch (err: any) {
-      flash(setParentMsg, setParentOk, err?.message || 'Failed to link parent', false);
+      toast.error(err?.message || 'Failed to link parent');
     } finally {
       setParentSaving(false);
     }
@@ -193,9 +177,9 @@ export default function ProfilePage() {
         .eq('parent_id', parentId);
       if (error) throw new Error(error.message);
       setLinkedParents(prev => prev.filter(p => p.id !== parentId));
-      flash(setParentMsg, setParentOk, 'Parent access removed.', true);
+      toast.success('Parent access removed.');
     } catch (err: any) {
-      flash(setParentMsg, setParentOk, err?.message || 'Failed to remove parent', false);
+      toast.error(err?.message || 'Failed to remove parent');
     } finally {
       setRemovingId(null);
     }
@@ -258,12 +242,6 @@ export default function ProfilePage() {
         </button>
       </div>
 
-      {avatarMsg && (
-        <div className={`px-4 py-3 rounded-2xl border text-sm font-semibold ${avatarOk ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
-          {avatarMsg}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Personal Info */}
         <form onSubmit={saveProfile} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
@@ -293,9 +271,6 @@ export default function ProfilePage() {
               />
             </div>
           </div>
-          {profileMsg && (
-            <p className={`text-xs font-semibold ${profileOk ? 'text-emerald-600' : 'text-rose-600'}`}>{profileMsg}</p>
-          )}
           <button
             type="submit"
             disabled={profileSaving}
@@ -338,9 +313,6 @@ export default function ProfilePage() {
               required
             />
           </div>
-          {passMsg && (
-            <p className={`text-xs font-semibold ${passOk ? 'text-emerald-600' : 'text-rose-600'}`}>{passMsg}</p>
-          )}
           <button
             type="submit"
             disabled={passSaving}
@@ -365,9 +337,6 @@ export default function ProfilePage() {
             placeholder="new-email@college.edu"
             required
           />
-          {emailMsg && (
-            <p className={`text-xs font-semibold ${emailOk ? 'text-emerald-600' : 'text-rose-600'}`}>{emailMsg}</p>
-          )}
           <button
             type="submit"
             disabled={emailSaving}
@@ -401,9 +370,6 @@ export default function ProfilePage() {
                 {parentSaving ? 'Linking...' : 'Link'}
               </button>
             </form>
-            {parentMsg && (
-              <p className={`text-xs font-semibold ${parentOk ? 'text-emerald-600' : 'text-rose-600'}`}>{parentMsg}</p>
-            )}
             <div className="space-y-2">
               {linkedParents.map(p => (
                 <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
