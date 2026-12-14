@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
 
     if (action === 'list') {
       const [{ data: profiles }, { data: authData }] = await Promise.all([
-        db.from('profiles').select('id, name, role, route_id, phone, created_at').order('created_at', { ascending: false }),
+        db.from('profiles').select('id, name, role, route_id, phone, parent_email, created_at').order('created_at', { ascending: false }),
         db.auth.admin.listUsers({ perPage: 500 }),
       ]);
       const emailMap = new Map<string, string>();
@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'create') {
-      const { name, email, password, role, phone, route_id } = body;
+      const { name, email, password, role, phone, route_id, parent_email } = body;
       if (!name || !email || !password || !role) {
         return new Response(JSON.stringify({ error: 'name, email, password, and role are required' }), {
           status: 400,
@@ -97,6 +97,7 @@ Deno.serve(async (req) => {
         name: String(name).trim(),
         role,
         phone: phone || null,
+        parent_email: parent_email ? String(parent_email).trim().toLowerCase() : null,
         route_id: route_id ? Number(route_id) : null,
       });
       if (profileErr) {

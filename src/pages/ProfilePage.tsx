@@ -7,7 +7,7 @@ import {
   UserPlus, Trash2, Users, Camera, X
 } from 'lucide-react';
 import {
-  updateProfileInfo, updateCredentials,
+  updateProfileInfo, updateCredentials, updateStudentParentEmail,
   uploadAvatar as apiUploadAvatar, removeAvatar as apiRemoveAvatar,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
@@ -17,11 +17,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { supabase } from '@/lib/supabase/client';
 import { toast } from 'sonner';
-
-interface LinkedParent {
-  id: string;
-  name: string;
-}
 
 export default function ProfilePage() {
   const navigate = useNavigate();
@@ -42,10 +37,8 @@ export default function ProfilePage() {
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  const [linkedParents, setLinkedParents] = useState<LinkedParent[]>([]);
   const [parentEmail, setParentEmail] = useState('');
   const [parentSaving, setParentSaving] = useState(false);
-  const [removingId, setRemovingId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
@@ -53,27 +46,13 @@ export default function ProfilePage() {
     onConfirm: () => Promise<void>;
   } | null>(null);
 
-  const fetchLinkedParents = useCallback(async (studentId?: string) => {
-    const uid = studentId ?? user?.id;
-    if (!uid) return;
-    const { data: links } = await supabase
-      .from('parent_students')
-      .select('parent_id, profiles!parent_students_parent_id_fkey(id, name)')
-      .eq('student_id', uid);
-    setLinkedParents(
-      (links ?? [])
-        .map((l: any) => (l.profiles ? { id: l.profiles.id, name: l.profiles.name } : null))
-        .filter(Boolean) as LinkedParent[]
-    );
-  }, [user?.id]);
-
   useEffect(() => {
     if (authLoading) return;
     if (!user) { navigate('/'); return; }
     setName(user.name);
     setPhone(user.phone || '');
-    if (user.role === 'student') fetchLinkedParents(user.id);
-  }, [authLoading, user, navigate, fetchLinkedParents]);
+    setParentEmail(user.parent_email || '');
+  }, [authLoading, user, navigate]);
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +122,6 @@ export default function ProfilePage() {
     const role = user?.role;
     if (role === 'admin' || role === 'transport_head') navigate('/admin');
     else if (role === 'driver') navigate('/driver');
-    else if (role === 'parent') navigate('/parent');
     else navigate('/student');
   };
 
@@ -186,42 +164,38 @@ export default function ProfilePage() {
 
   const linkParent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || user.isParentReadOnly) return;
+    const trimmed = parentEmail.trim().toLowerCase();
+    if (!trimmed) return;
     setParentSaving(true);
     try {
-      const { error } = await supabase.rpc('link_parent_by_email', { parent_email: parentEmail });
-      if (error) throw new Error(error.message);
-      setParentEmail('');
-      await fetchLinkedParents(user.id);
-      toast.success('Parent linked!');
+      const saved = await updateStudentParentEmail(user.id, trimmed);
+      setUser(prev => prev ? { ...prev, parent_email: saved } : prev);
+      toast.success('Parent email linked! They can now log in with read-only access.');
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to link parent');
+      toast.error(err?.message || 'Failed to link parent email');
     } finally {
       setParentSaving(false);
     }
   };
 
-  const removeParent = async (parentId: string) => {
-    if (!user) return;
+  const removeParent = async () => {
+    if (!user || user.isParentReadOnly) return;
     setConfirmAction({
-      title: 'Remove Linked Parent?',
-      description: 'This parent will no longer be able to track your bus or view your boarding history.',
+      title: 'Remove Linked Parent Email?',
+      description: 'Your parent will no longer be able to log in with this email to view your bus or attendance.',
       destructive: true,
       onConfirm: async () => {
-        setRemovingId(parentId);
+        setParentSaving(true);
         try {
-          const { error } = await supabase
-            .from('parent_students')
-            .delete()
-            .eq('student_id', user.id)
-            .eq('parent_id', parentId);
-          if (error) throw new Error(error.message);
-          setLinkedParents(prev => prev.filter(p => p.id !== parentId));
+          await updateStudentParentEmail(user.id, null);
+          setParentEmail('');
+          setUser(prev => prev ? { ...prev, parent_email: null } : prev);
           toast.success('Parent access removed.');
         } catch (err: any) {
-          toast.error(err?.message || 'Failed to remove parent');
+          toast.error(err?.message || 'Failed to remove parent email');
         } finally {
-          setRemovingId(null);
+          setParentSaving(false);
         }
       },
     });
@@ -235,8 +209,21 @@ export default function ProfilePage() {
     );
   }
 
+  const isReadOnly = Boolean(user.isParentReadOnly);
+
   return (
     <AppShell user={user}>
+      {isReadOnly && (
+        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center justify-between gap-3 text-xs text-indigo-900">
+          <div>
+            <span className="font-bold">Parent Read-Only View</span>
+            <span className="text-indigo-700 ml-2">
+              Profile, password, and parent-link settings cannot be modified in parent mode.
+            </span>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 font-bold shrink-0">Read Only</span>
+        </div>
+      )}
       {/* Hero Banner */}
       <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -247,24 +234,28 @@ export default function ProfilePage() {
                 : user.name?.charAt(0).toUpperCase()
               }
             </div>
-            <button
-              type="button"
-              onClick={() => avatarInputRef.current?.click()}
-              disabled={avatarUploading}
-              className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-400 text-teal-950 flex items-center justify-center shadow-sm hover:bg-emerald-300 cursor-pointer"
-              title="Upload photo"
-            >
-              <Camera className="w-3.5 h-3.5" />
-            </button>
-            <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={uploadAvatar} />
+            {!isReadOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarUploading}
+                  className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-400 text-teal-950 flex items-center justify-center shadow-sm hover:bg-emerald-300 cursor-pointer"
+                  title="Upload photo"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+                <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={uploadAvatar} />
+              </>
+            )}
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">{user.name}</h1>
-              <StatusBadge status="active" label={user.role.replace('_', ' ')} />
+              <StatusBadge status="active" label={isReadOnly ? 'parent view' : user.role.replace('_', ' ')} />
             </div>
             <p className="text-sm text-slate-300">{user.email}</p>
-            {user.avatar_url && (
+            {user.avatar_url && !isReadOnly && (
               <button
                 type="button"
                 onClick={removeAvatar}
@@ -296,7 +287,8 @@ export default function ProfilePage() {
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+              disabled={isReadOnly}
+              className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white disabled:opacity-70"
               required
             />
           </div>
@@ -308,22 +300,26 @@ export default function ProfilePage() {
                 type="tel"
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+                disabled={isReadOnly}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white disabled:opacity-70"
                 placeholder="+91 98765 43210"
               />
             </div>
           </div>
-          <button
-            type="submit"
-            disabled={profileSaving}
-            className="bg-[#0B1437] text-white font-bold rounded-full px-5 py-2.5 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {profileSaving ? 'Saving...' : 'Save Changes'}
-          </button>
+          {!isReadOnly && (
+            <button
+              type="submit"
+              disabled={profileSaving}
+              className="bg-[#0B1437] text-white font-bold rounded-full px-5 py-2.5 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {profileSaving ? 'Saving...' : 'Save Changes'}
+            </button>
+          )}
         </form>
 
         {/* Change Password */}
+        {!isReadOnly && (
         <form onSubmit={savePassword} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Lock className="w-4 h-4 text-[#0B1437]" /> Security &amp; Password
@@ -364,8 +360,10 @@ export default function ProfilePage() {
             {passSaving ? 'Updating...' : 'Update Password'}
           </button>
         </form>
+        )}
 
         {/* Update Email */}
+        {!isReadOnly && (
         <form onSubmit={saveEmail} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Mail className="w-4 h-4 text-[#0B1437]" /> Email Address
@@ -387,19 +385,25 @@ export default function ProfilePage() {
             {emailSaving ? 'Sending...' : 'Update Email'}
           </button>
         </form>
+        )}
 
-        {/* Parent Linking (Student only) */}
-        {user.role === 'student' && (
+        {/* Parent Email Linking (Student only, hidden in parent read-only mode) */}
+        {user.role === 'student' && !isReadOnly && (
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#0B1437]" /> Linked Parent Accounts
-            </h2>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#0B1437]" /> Linked Parent Email
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Your parent can log in using this email and your account password to view your live bus and attendance in read-only mode.
+              </p>
+            </div>
             <form onSubmit={linkParent} className="flex gap-2">
               <input
                 type="email"
                 value={parentEmail}
                 onChange={e => setParentEmail(e.target.value)}
-                placeholder="parent@college.edu"
+                placeholder="parent@gmail.com"
                 required
                 className="flex-1 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#0B1437] focus:bg-white"
               />
@@ -409,28 +413,25 @@ export default function ProfilePage() {
                 className="bg-emerald-400 text-teal-950 font-bold rounded-full px-4 py-2.5 text-xs hover:bg-emerald-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                {parentSaving ? 'Linking...' : 'Link'}
+                {parentSaving ? 'Saving...' : user.parent_email ? 'Update' : 'Link'}
               </button>
             </form>
-            <div className="space-y-2">
-              {linkedParents.map(p => (
-                <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
-                  <span className="text-sm font-semibold text-slate-900">{p.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeParent(p.id)}
-                    disabled={removingId === p.id}
-                    className="text-rose-600 hover:text-rose-700 p-1.5 rounded-full hover:bg-rose-50 cursor-pointer"
-                    title="Remove parent"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-              {linkedParents.length === 0 && (
-                <p className="text-xs text-slate-400">No parent accounts linked yet.</p>
-              )}
-            </div>
+            {user.parent_email ? (
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+                <span className="text-sm font-semibold text-emerald-950">{user.parent_email}</span>
+                <button
+                  type="button"
+                  onClick={removeParent}
+                  disabled={parentSaving}
+                  className="text-rose-600 hover:text-rose-700 p-1.5 rounded-full hover:bg-rose-50 cursor-pointer"
+                  title="Remove parent email"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No parent email linked yet.</p>
+            )}
           </div>
         )}
       </div>

@@ -8,7 +8,12 @@ export interface UserProfile {
   route_id: number | null;
   phone: string | null;
   avatar_url?: string | null;
+  parent_email?: string | null;
+  isParentReadOnly?: boolean;
+  linkedParentEmail?: string | null;
 }
+
+const PARENT_READONLY_KEY = 'parent_readonly_email';
 
 export async function getCurrentUser(): Promise<UserProfile | null> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -16,11 +21,45 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, name, role, route_id, phone, avatar_url')
+    .select('id, name, role, route_id, phone, avatar_url, parent_email')
     .eq('id', session.user.id)
     .maybeSingle();
 
   if (!profile) return null;
+
+  // Legacy parent account fallback: resolve linked student in read-only mode
+  if (profile.role === 'parent') {
+    const { data: link } = await supabase
+      .from('parent_students')
+      .select('student:profiles!parent_students_student_id_fkey(id, name, role, route_id, phone, avatar_url, parent_email)')
+      .eq('parent_id', profile.id)
+      .limit(1)
+      .maybeSingle();
+    const st = (link as any)?.student;
+    if (st) {
+      return {
+        id: st.id,
+        name: st.name,
+        email: session.user.email ?? '',
+        role: 'student',
+        route_id: st.route_id ?? null,
+        phone: st.phone ?? null,
+        avatar_url: st.avatar_url ?? null,
+        parent_email: st.parent_email ?? session.user.email ?? null,
+        isParentReadOnly: true,
+        linkedParentEmail: session.user.email ?? null,
+      };
+    }
+  }
+
+  const storedParentEmail =
+    typeof window !== 'undefined' ? sessionStorage.getItem(PARENT_READONLY_KEY) : null;
+  const isParentReadOnly = Boolean(
+    storedParentEmail &&
+      profile.role === 'student' &&
+      profile.parent_email &&
+      profile.parent_email.toLowerCase() === storedParentEmail.toLowerCase()
+  );
 
   return {
     id: profile.id,
@@ -30,36 +69,48 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
     route_id: profile.route_id ?? null,
     phone: profile.phone ?? null,
     avatar_url: profile.avatar_url ?? null,
+    parent_email: profile.parent_email ?? null,
+    isParentReadOnly,
+    linkedParentEmail: isParentReadOnly ? storedParentEmail : null,
   };
 }
 
 export async function signInWithEmail(email: string, password: string) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.user) {
-    throw new Error(error?.message || 'Invalid credentials');
+  if (typeof window !== 'undefined') {
+    sessionStorage.removeItem(PARENT_READONLY_KEY);
   }
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('id, name, role, route_id, phone, avatar_url')
-    .eq('id', data.user.id)
-    .single();
+  const normalizedEmail = email.trim();
+  const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
 
-  if (profileError || !profile) {
+  if (error || !data.user) {
+    // Fallback: check if logging in with a student's linked parent_email
+    const { data: parentRes, error: parentFnErr } = await supabase.functions.invoke('parent-login', {
+      method: 'POST',
+      body: { parent_email: normalizedEmail, password },
+    });
+    if (parentFnErr || !parentRes?.session) {
+      throw new Error(error?.message || 'Invalid credentials');
+    }
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(PARENT_READONLY_KEY, normalizedEmail.toLowerCase());
+    }
+    await supabase.auth.setSession(parentRes.session);
+    const resolved = await getCurrentUser();
+    if (!resolved) throw new Error('Linked student profile not found');
+    return resolved;
+  }
+
+  const resolved = await getCurrentUser();
+  if (!resolved) {
     throw new Error('User profile not found in transport schema');
   }
-
-  return {
-    id: data.user.id,
-    name: profile.name,
-    email: data.user.email ?? email,
-    role: profile.role,
-    route_id: profile.route_id ?? null,
-    phone: profile.phone ?? null,
-    avatar_url: profile.avatar_url ?? null,
-  } as UserProfile;
+  return resolved;
 }
 
 export async function signOutUser() {
+  if (typeof window !== 'undefined') {
+    sessionStorage.removeItem(PARENT_READONLY_KEY);
+  }
   await supabase.auth.signOut();
 }
 
@@ -858,8 +909,9 @@ export async function adminCreateUser(payload: {
   name: string;
   email: string;
   password: string;
-  role: 'driver' | 'student' | 'parent' | 'transport_head' | 'admin';
+  role: 'driver' | 'student' | 'transport_head' | 'admin';
   phone?: string;
+  parent_email?: string | null;
   route_id?: number | null;
 }) {
   const { data, error } = await supabase.functions.invoke('admin-manage-users', {
@@ -875,8 +927,9 @@ export async function adminUpdateUserProfile(
   userId: string,
   payload: {
     name: string;
-    role: 'driver' | 'student' | 'parent' | 'transport_head' | 'admin';
+    role: 'driver' | 'student' | 'transport_head' | 'admin';
     phone?: string | null;
+    parent_email?: string | null;
     route_id?: number | null;
   }
 ) {
@@ -886,10 +939,21 @@ export async function adminUpdateUserProfile(
       name: payload.name,
       role: payload.role,
       phone: payload.phone ?? null,
+      parent_email: payload.parent_email ?? null,
       route_id: payload.route_id ?? null,
     })
     .eq('id', userId);
   if (error) throw new Error(error.message);
+}
+
+export async function updateStudentParentEmail(studentId: string, parentEmail: string | null) {
+  const normalized = parentEmail ? parentEmail.trim().toLowerCase() : null;
+  const { error } = await supabase
+    .from('profiles')
+    .update({ parent_email: normalized })
+    .eq('id', studentId);
+  if (error) throw new Error(error.message);
+  return normalized;
 }
 
 export async function adminDeleteUser(userId: string) {
@@ -899,4 +963,63 @@ export async function adminDeleteUser(userId: string) {
   });
   if (error) throw new Error(error.message || 'Failed to delete user');
   if (data?.error) throw new Error(data.error);
+}
+
+export interface ParentStudentLink {
+  id: number;
+  parent_id: string;
+  student_id: string;
+}
+
+export async function getParentStudentLinks(): Promise<ParentStudentLink[]> {
+  const { data, error } = await supabase
+    .from('parent_students')
+    .select('id, parent_id, student_id');
+  if (error) return [];
+  return (data ?? []) as ParentStudentLink[];
+}
+
+export async function setParentStudentLinks(
+  userId: string,
+  role: 'parent' | 'student',
+  linkedUserIds: string[]
+) {
+  const matchCol = role === 'parent' ? 'parent_id' : 'student_id';
+  const targetCol = role === 'parent' ? 'student_id' : 'parent_id';
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('parent_students')
+    .select(`id, ${targetCol}`)
+    .eq(matchCol, userId);
+  if (fetchErr) throw new Error(fetchErr.message);
+
+  const existingRows = (existing ?? []) as Array<Record<string, any>>;
+  const existingIds = new Set(existingRows.map(r => String(r[targetCol])));
+  const desiredIds = new Set(linkedUserIds);
+
+  const toDeleteIds = existingRows
+    .filter(r => !desiredIds.has(String(r[targetCol])))
+    .map(r => r.id);
+  const toInsertRows = linkedUserIds
+    .filter(id => !existingIds.has(id))
+    .map(id =>
+      role === 'parent'
+        ? { parent_id: userId, student_id: id }
+        : { parent_id: id, student_id: userId }
+    );
+
+  if (toDeleteIds.length > 0) {
+    const { error: delErr } = await supabase
+      .from('parent_students')
+      .delete()
+      .in('id', toDeleteIds);
+    if (delErr) throw new Error(delErr.message);
+  }
+
+  if (toInsertRows.length > 0) {
+    const { error: insErr } = await supabase
+      .from('parent_students')
+      .insert(toInsertRows);
+    if (insErr) throw new Error(insErr.message);
+  }
 }

@@ -88,13 +88,14 @@ export default function AdminDashboard() {
   const [buses, setBuses] = useState<any[]>(adminCache?.buses ?? []);
   const [drivers, setDrivers] = useState<any[]>(adminCache?.drivers ?? []);
   const [allUsers, setAllUsers] = useState<any[]>(adminCache?.allUsers ?? []);
+  const [userParentEmail, setUserParentEmail] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
   const [userDialogOpen, setUserDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [userName, setUserName] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [userPassword, setUserPassword] = useState('');
-  const [userRole, setUserRole] = useState<'driver' | 'student' | 'parent' | 'transport_head' | 'admin'>('driver');
+  const [userRole, setUserRole] = useState<'driver' | 'student' | 'transport_head' | 'admin'>('driver');
   const [userPhone, setUserPhone] = useState('');
   const [userRouteId, setUserRouteId] = useState('none');
   const [savingUser, setSavingUser] = useState(false);
@@ -159,7 +160,7 @@ export default function AdminDashboard() {
     if (!user) { navigate('/'); return; }
     if (user.role === 'student') { navigate('/student'); return; }
     if (user.role === 'driver') { navigate('/driver'); return; }
-    if (user.role === 'parent') { navigate('/parent'); return; }
+    if (user.role === 'parent') { navigate('/student'); return; }
   }, [authLoading, user, navigate]);
 
   const fetchAll = useCallback(async () => {
@@ -672,6 +673,7 @@ export default function AdminDashboard() {
     setUserPassword('');
     setUserRole('driver');
     setUserPhone('');
+    setUserParentEmail('');
     setUserRouteId('none');
     setUserDialogOpen(true);
   };
@@ -681,8 +683,9 @@ export default function AdminDashboard() {
     setUserName(u.name || '');
     setUserEmail(u.email || '');
     setUserPassword('');
-    setUserRole(u.role || 'student');
+    setUserRole(u.role === 'parent' ? 'student' : (u.role || 'student'));
     setUserPhone(u.phone || '');
+    setUserParentEmail(u.parent_email || '');
     setUserRouteId(u.route_id ? String(u.route_id) : 'none');
     setUserDialogOpen(true);
   };
@@ -690,11 +693,14 @@ export default function AdminDashboard() {
   const executeSaveUser = async () => {
     setSavingUser(true);
     try {
+      const normalizedParentEmail =
+        userRole === 'student' && userParentEmail.trim() ? userParentEmail.trim().toLowerCase() : null;
       if (editingUser) {
         await adminUpdateUserProfile(editingUser.id, {
           name: userName.trim(),
           role: userRole,
           phone: userPhone.trim() || null,
+          parent_email: normalizedParentEmail,
           route_id: userRouteId === 'none' ? null : Number(userRouteId),
         });
         toast.success('User updated!');
@@ -705,6 +711,7 @@ export default function AdminDashboard() {
           password: userPassword,
           role: userRole,
           phone: userPhone.trim() || undefined,
+          parent_email: normalizedParentEmail,
           route_id: userRouteId === 'none' ? null : Number(userRouteId),
         });
         toast.success('User account created!');
@@ -1344,11 +1351,11 @@ export default function AdminDashboard() {
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Users &amp; Drivers ({allUsers.length})</h2>
-              <p className="text-xs text-slate-500">Create and manage drivers, students, parents, and staff accounts</p>
+              <h2 className="text-base font-bold text-slate-900">Users &amp; Drivers ({allUsers.filter(u => u.role !== 'parent').length})</h2>
+              <p className="text-xs text-slate-500">Create and manage drivers, students, and staff accounts</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {['all', 'driver', 'student', 'parent', 'admin'].map(roleKey => (
+              {['all', 'driver', 'student', 'admin'].map(roleKey => (
                 <button
                   key={roleKey}
                   type="button"
@@ -1382,12 +1389,13 @@ export default function AdminDashboard() {
                   <th className="px-6 py-3">Role</th>
                   <th className="px-6 py-3">Phone</th>
                   <th className="px-6 py-3">Route</th>
+                  <th className="px-6 py-3">Parent Email (Read-Only)</th>
                   <th className="px-6 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {allUsers
-                  .filter(u => userRoleFilter === 'all' || u.role === userRoleFilter)
+                  .filter(u => u.role !== 'parent' && (userRoleFilter === 'all' || u.role === userRoleFilter))
                   .map(u => {
                     const rName = routes.find((r: any) => r.id === u.route_id)?.name;
                     return (
@@ -1399,6 +1407,25 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-6 py-3.5 text-slate-600 text-xs">{u.phone || '—'}</td>
                         <td className="px-6 py-3.5 text-slate-600 text-xs">{rName || '—'}</td>
+                        <td className="px-6 py-3.5 text-xs">
+                          {u.role === 'student' ? (
+                            u.parent_email ? (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {u.parent_email}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openEditUser(u)}
+                                className="inline-flex items-center px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+                              >
+                                + Link Parent Email
+                              </button>
+                            )
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
                         <td className="px-6 py-3.5 text-right">
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -1756,7 +1783,7 @@ export default function AdminDashboard() {
           <DialogHeader>
             <DialogTitle className="text-slate-900">{editingUser ? 'Edit User' : 'Add New User'}</DialogTitle>
             <DialogDescription className="text-slate-500">
-              {editingUser ? 'Update role, phone, or assigned route.' : 'Create a new Driver, Student, Parent, or Staff account.'}
+              {editingUser ? 'Update role, phone, or assigned route.' : 'Create a new Driver, Student, or Staff account.'}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveUser} className="space-y-4">
@@ -1801,14 +1828,16 @@ export default function AdminDashboard() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Role</label>
-                <Select value={userRole} onValueChange={(v) => setUserRole(v as any)}>
+                <Select
+                  value={userRole}
+                  onValueChange={(v) => setUserRole(v as any)}
+                >
                   <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-2xl bg-white border-slate-200">
                     <SelectItem value="driver">Driver</SelectItem>
                     <SelectItem value="student">Student</SelectItem>
-                    <SelectItem value="parent">Parent</SelectItem>
                     <SelectItem value="transport_head">Transport Head</SelectItem>
                     <SelectItem value="admin">Admin</SelectItem>
                   </SelectContent>
@@ -1839,6 +1868,20 @@ export default function AdminDashboard() {
                 </SelectContent>
               </Select>
             </div>
+            {userRole === 'student' && (
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">
+                  Parent Email (Read-Only Login, optional)
+                </label>
+                <input
+                  type="email"
+                  value={userParentEmail}
+                  onChange={e => setUserParentEmail(e.target.value)}
+                  placeholder="parent@gmail.com"
+                  className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
+            )}
             <button
               type="submit"
               disabled={savingUser}

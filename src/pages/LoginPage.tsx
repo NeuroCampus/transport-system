@@ -8,13 +8,12 @@ const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@college.edu', password: 'admin123' },
   { role: 'Driver', email: 'driver1@college.edu', password: 'driver123' },
   { role: 'Student', email: 'student1@college.edu', password: 'student123' },
-  { role: 'Parent', email: 'parent1@college.edu', password: 'parent123' },
+  { role: 'Parent', email: 'parent@gmail.com', password: 'student123' },
 ];
 
 function routeForRole(role: string) {
   if (role === 'admin' || role === 'transport_head') return '/admin';
   if (role === 'driver') return '/driver';
-  if (role === 'parent') return '/parent';
   return '/student';
 }
 

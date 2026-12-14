@@ -157,6 +157,12 @@ drop policy if exists "parent_students_student_delete" on transport.parent_stude
 create policy "parent_students_student_delete" on transport.parent_students
   for delete to authenticated using (student_id = auth.uid());
 
+drop policy if exists "parent_students_admin_all" on transport.parent_students;
+create policy "parent_students_admin_all" on transport.parent_students
+  for all to authenticated
+  using (transport.current_role() in ('admin', 'transport_head'))
+  with check (transport.current_role() in ('admin', 'transport_head'));
+
 -- Storage: allow authenticated users to upload/update their own avatar folder
 drop policy if exists "avatars_auth_upload" on storage.objects;
 create policy "avatars_auth_upload" on storage.objects

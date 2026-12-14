@@ -56,7 +56,7 @@ export default function StudentDashboard() {
   useEffect(() => {
     if (authLoading) return;
     if (!user) { navigate('/'); return; }
-    if (user.role !== 'student') { navigate('/admin'); return; }
+    if (user.role !== 'student' && user.role !== 'parent') { navigate('/admin'); return; }
   }, [authLoading, user, navigate]);
 
   const fetchData = useCallback(async () => {
@@ -208,30 +208,44 @@ export default function StudentDashboard() {
 
   const activeBuses = buses.filter(b => b.active_trip_id);
   const myBus = activeBuses.find(b => b.route_id === user.route_id) ?? activeBuses[0];
+  const isReadOnly = Boolean(user.isParentReadOnly);
 
   return (
     <AppShell user={user}>
+      {isReadOnly && (
+        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center justify-between gap-3 text-xs text-indigo-900">
+          <div>
+            <span className="font-bold">Parent Read-Only View</span>
+            <span className="text-indigo-700 ml-2">
+              Signed in via {user.linkedParentEmail || 'linked parent email'} · Viewing {user.name}&apos;s live bus &amp; attendance (check-in/out and edits disabled).
+            </span>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 font-bold shrink-0">Read Only</span>
+        </div>
+      )}
       {/* Hero Banner */}
       <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300 mb-1">
-            Student Transit Dashboard
+            {isReadOnly ? 'Student Transit · Parent View' : 'Student Transit Dashboard'}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Hi, {user.name}!
+            {isReadOnly ? `${user.name}'s Transit` : `Hi, ${user.name}!`}
           </h1>
           <p className="text-sm text-slate-300 mt-1">
             {activeBuses.length} active bus{activeBuses.length === 1 ? '' : 'es'} currently live on campus routes
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => openScanner('checkin')}
-            className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <QrCode className="w-4 h-4" />
-            Scan Boarding QR
-          </button>
+          {!isReadOnly && (
+            <button
+              onClick={() => openScanner('checkin')}
+              className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" />
+              Scan Boarding QR
+            </button>
+          )}
           <button
             onClick={handleRefresh}
             disabled={refreshing}
@@ -342,16 +356,18 @@ export default function StudentDashboard() {
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           Checked In ✓
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); openScanner('checkout'); }}
-                          disabled={checkingIn}
-                          className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3 py-1.5 text-xs shrink-0 cursor-pointer"
-                        >
-                          Check Out
-                        </button>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); openScanner('checkout'); }}
+                            disabled={checkingIn}
+                            className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3 py-1.5 text-xs shrink-0 cursor-pointer"
+                          >
+                            Check Out
+                          </button>
+                        )}
                       </div>
-                    ) : (
+                    ) : !isReadOnly ? (
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); openScanner('checkin'); }}
@@ -360,6 +376,10 @@ export default function StudentDashboard() {
                       >
                         Check In
                       </button>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
+                        Not Boarded
+                      </span>
                     )}
                   </div>
                 );

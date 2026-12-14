@@ -29,8 +29,9 @@ create table if not exists transport.profiles (
   name       text not null,
   role       transport.user_role not null default 'student',
   route_id   bigint,
-  phone      text,
-  avatar_url text default null,
+  phone        text,
+  parent_email text,
+  avatar_url   text default null,
   created_at timestamptz default now()
 );
 
