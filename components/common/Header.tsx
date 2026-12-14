@@ -1,9 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { User as UserIcon, Menu, Bell } from 'lucide-react';
+import { User as UserIcon, Menu, Bell, Users } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import type { UserProfile } from '@/src/lib/api';
 import { supabase } from '@/lib/supabase/client';
 import { useRealtime } from '@/hooks/use-realtime';
+import { useAuth } from '@/src/context/AuthContext';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
 
 interface HeaderProps {
   user: UserProfile;
@@ -30,6 +34,7 @@ const ROLE_LABELS: Record<string, string> = {
 export const Header: React.FC<HeaderProps> = ({ user, unreadAlerts, onMenuClick }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { switchParentStudent } = useAuth();
   const [liveCount, setLiveCount] = useState<number>(0);
 
   const isAdmin = user.role === 'admin' || user.role === 'transport_head';
@@ -94,6 +99,23 @@ export const Header: React.FC<HeaderProps> = ({ user, unreadAlerts, onMenuClick 
       </div>
 
       <div className="flex items-center gap-3">
+        {user.isParentReadOnly && (user.linkedStudents?.length ?? 0) > 1 && (
+          <div className="flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-indigo-600 hidden sm:block shrink-0" />
+            <Select value={user.id} onValueChange={switchParentStudent}>
+              <SelectTrigger className="h-9 rounded-full border-indigo-200 bg-indigo-50/80 text-indigo-950 text-xs font-semibold px-3 min-w-[140px]">
+                <SelectValue placeholder="Switch student" />
+              </SelectTrigger>
+              <SelectContent className="rounded-2xl bg-white border-slate-200">
+                {user.linkedStudents!.map((st) => (
+                  <SelectItem key={st.id} value={st.id} className="text-xs font-medium">
+                    {st.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <button
           onClick={() => navigate(alertsPath)}
           className="relative p-2 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"

@@ -1,5 +1,13 @@
 import { supabase } from '@/lib/supabase/client';
 
+export interface LinkedStudentOption {
+  id: string;
+  name: string;
+  route_id: number | null;
+  phone: string | null;
+  avatar_url?: string | null;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -11,9 +19,11 @@ export interface UserProfile {
   parent_email?: string | null;
   isParentReadOnly?: boolean;
   linkedParentEmail?: string | null;
+  linkedStudents?: LinkedStudentOption[];
 }
 
 const PARENT_READONLY_KEY = 'parent_readonly_email';
+export const PARENT_SELECTED_STUDENT_KEY = 'parent_selected_student_id';
 
 export async function getCurrentUser(): Promise<UserProfile | null> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -27,27 +37,32 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
 
   if (!profile) return null;
 
-  // Legacy parent account fallback: resolve linked student in read-only mode
+  const selectedStudentId =
+    typeof window !== 'undefined' ? sessionStorage.getItem(PARENT_SELECTED_STUDENT_KEY) : null;
+
+  // Legacy parent account fallback: resolve linked students in read-only mode
   if (profile.role === 'parent') {
-    const { data: link } = await supabase
+    const { data: links } = await supabase
       .from('parent_students')
       .select('student:profiles!parent_students_student_id_fkey(id, name, role, route_id, phone, avatar_url, parent_email)')
-      .eq('parent_id', profile.id)
-      .limit(1)
-      .maybeSingle();
-    const st = (link as any)?.student;
-    if (st) {
+      .eq('parent_id', profile.id);
+    const students = (links ?? [])
+      .map((l: any) => l.student)
+      .filter(Boolean) as LinkedStudentOption[];
+    const active = students.find(s => s.id === selectedStudentId) ?? students[0];
+    if (active) {
       return {
-        id: st.id,
-        name: st.name,
+        id: active.id,
+        name: active.name,
         email: session.user.email ?? '',
         role: 'student',
-        route_id: st.route_id ?? null,
-        phone: st.phone ?? null,
-        avatar_url: st.avatar_url ?? null,
-        parent_email: st.parent_email ?? session.user.email ?? null,
+        route_id: active.route_id ?? null,
+        phone: active.phone ?? null,
+        avatar_url: active.avatar_url ?? null,
+        parent_email: session.user.email ?? null,
         isParentReadOnly: true,
         linkedParentEmail: session.user.email ?? null,
+        linkedStudents: students,
       };
     }
   }
@@ -61,6 +76,35 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
       profile.parent_email.toLowerCase() === storedParentEmail.toLowerCase()
   );
 
+  if (isParentReadOnly && storedParentEmail) {
+    const { data: siblings } = await supabase
+      .from('profiles')
+      .select('id, name, route_id, phone, avatar_url')
+      .eq('role', 'student')
+      .ilike('parent_email', storedParentEmail)
+      .order('name');
+    const linkedStudents = (siblings ?? []) as LinkedStudentOption[];
+    const active =
+      linkedStudents.find(s => s.id === selectedStudentId) ??
+      linkedStudents.find(s => s.id === profile.id) ??
+      linkedStudents[0] ??
+      profile;
+
+    return {
+      id: active.id,
+      name: active.name,
+      email: session.user.email ?? '',
+      role: 'student',
+      route_id: active.route_id ?? null,
+      phone: active.phone ?? null,
+      avatar_url: active.avatar_url ?? null,
+      parent_email: profile.parent_email ?? null,
+      isParentReadOnly: true,
+      linkedParentEmail: storedParentEmail,
+      linkedStudents,
+    };
+  }
+
   return {
     id: profile.id,
     name: profile.name,
@@ -70,14 +114,15 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
     phone: profile.phone ?? null,
     avatar_url: profile.avatar_url ?? null,
     parent_email: profile.parent_email ?? null,
-    isParentReadOnly,
-    linkedParentEmail: isParentReadOnly ? storedParentEmail : null,
+    isParentReadOnly: false,
+    linkedParentEmail: null,
   };
 }
 
 export async function signInWithEmail(email: string, password: string) {
   if (typeof window !== 'undefined') {
     sessionStorage.removeItem(PARENT_READONLY_KEY);
+    sessionStorage.removeItem(PARENT_SELECTED_STUDENT_KEY);
   }
   const normalizedEmail = email.trim();
   const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
@@ -93,6 +138,9 @@ export async function signInWithEmail(email: string, password: string) {
     }
     if (typeof window !== 'undefined') {
       sessionStorage.setItem(PARENT_READONLY_KEY, normalizedEmail.toLowerCase());
+      if (parentRes.profile?.id) {
+        sessionStorage.setItem(PARENT_SELECTED_STUDENT_KEY, parentRes.profile.id);
+      }
     }
     await supabase.auth.setSession(parentRes.session);
     const resolved = await getCurrentUser();
@@ -110,6 +158,7 @@ export async function signInWithEmail(email: string, password: string) {
 export async function signOutUser() {
   if (typeof window !== 'undefined') {
     sessionStorage.removeItem(PARENT_READONLY_KEY);
+    sessionStorage.removeItem(PARENT_SELECTED_STUDENT_KEY);
   }
   await supabase.auth.signOut();
 }

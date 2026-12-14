@@ -1354,21 +1354,18 @@ export default function AdminDashboard() {
               <h2 className="text-base font-bold text-slate-900">Users &amp; Drivers ({allUsers.filter(u => u.role !== 'parent').length})</h2>
               <p className="text-xs text-slate-500">Create and manage drivers, students, and staff accounts</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {['all', 'driver', 'student', 'admin'].map(roleKey => (
-                <button
-                  key={roleKey}
-                  type="button"
-                  onClick={() => setUserRoleFilter(roleKey)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize cursor-pointer ${
-                    userRoleFilter === roleKey
-                      ? 'bg-[#0D3833] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {roleKey}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Select value={userRoleFilter} onValueChange={setUserRoleFilter}>
+                <SelectTrigger className="h-9 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 px-3.5 min-w-[140px]">
+                  <SelectValue placeholder="Filter by role" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="all" className="text-xs font-medium">All Roles</SelectItem>
+                  <SelectItem value="driver" className="text-xs font-medium">Driver</SelectItem>
+                  <SelectItem value="student" className="text-xs font-medium">Student</SelectItem>
+                  <SelectItem value="admin" className="text-xs font-medium">Admin</SelectItem>
+                </SelectContent>
+              </Select>
               <button
                 type="button"
                 onClick={openAddUser}

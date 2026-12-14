@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase/client';
-import { getCurrentUser, type UserProfile } from '@/src/lib/api';
+import { getCurrentUser, PARENT_SELECTED_STUDENT_KEY, type UserProfile } from '@/src/lib/api';
 
 interface AuthContextValue {
   user: UserProfile | null;
   authLoading: boolean;
   refreshUser: () => Promise<void>;
+  switchParentStudent: (studentId: string) => Promise<void>;
   setUser: React.Dispatch<React.SetStateAction<UserProfile | null>>;
 }
 
@@ -20,6 +21,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(u);
     setAuthLoading(false);
   }, []);
+
+  const switchParentStudent = useCallback(async (studentId: string) => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(PARENT_SELECTED_STUDENT_KEY, studentId);
+    }
+    await refreshUser();
+  }, [refreshUser]);
 
   useEffect(() => {
     refreshUser();
@@ -38,7 +46,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [refreshUser]);
 
   return (
-    <AuthContext.Provider value={{ user, authLoading, refreshUser, setUser }}>
+    <AuthContext.Provider value={{ user, authLoading, refreshUser, switchParentStudent, setUser }}>
       {children}
     </AuthContext.Provider>
   );

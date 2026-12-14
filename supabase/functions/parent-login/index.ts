@@ -29,26 +29,16 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const { data: studentProfile, error: profileErr } = await db
+    const { data: studentProfiles, error: profileErr } = await db
       .from('profiles')
       .select('id, name, role, route_id, phone, avatar_url, parent_email')
       .eq('role', 'student')
       .ilike('parent_email', normalizedEmail)
-      .limit(1)
-      .maybeSingle();
+      .order('name');
 
-    if (profileErr || !studentProfile) {
+    if (profileErr || !studentProfiles || studentProfiles.length === 0) {
       return new Response(JSON.stringify({ error: 'Invalid credentials' }), {
         status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const { data: authUserRes, error: authUserErr } = await db.auth.admin.getUserById(studentProfile.id);
-    const studentEmail = authUserRes?.user?.email;
-    if (authUserErr || !studentEmail) {
-      return new Response(JSON.stringify({ error: 'Linked student account not found' }), {
-        status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -56,12 +46,30 @@ Deno.serve(async (req) => {
     const anonClient = createClient(supabaseUrl, anonKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const { data: signInData, error: signInErr } = await anonClient.auth.signInWithPassword({
-      email: studentEmail,
-      password: String(password),
-    });
 
-    if (signInErr || !signInData.session) {
+    let matchedSession: any = null;
+    let matchedProfile: any = null;
+    let matchedEmail = '';
+
+    for (const st of studentProfiles) {
+      const { data: authUserRes } = await db.auth.admin.getUserById(st.id);
+      const studentEmail = authUserRes?.user?.email;
+      if (!studentEmail) continue;
+
+      const { data: signInData, error: signInErr } = await anonClient.auth.signInWithPassword({
+        email: studentEmail,
+        password: String(password),
+      });
+
+      if (!signInErr && signInData.session) {
+        matchedSession = signInData.session;
+        matchedProfile = st;
+        matchedEmail = studentEmail;
+        break;
+      }
+    }
+
+    if (!matchedSession || !matchedProfile) {
       return new Response(JSON.stringify({ error: 'Invalid credentials' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -70,11 +78,18 @@ Deno.serve(async (req) => {
 
     return new Response(
       JSON.stringify({
-        session: signInData.session,
+        session: matchedSession,
         profile: {
-          ...studentProfile,
-          email: studentEmail,
+          ...matchedProfile,
+          email: matchedEmail,
         },
+        linkedStudents: studentProfiles.map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          route_id: s.route_id ?? null,
+          phone: s.phone ?? null,
+          avatar_url: s.avatar_url ?? null,
+        })),
       }),
       {
         status: 200,

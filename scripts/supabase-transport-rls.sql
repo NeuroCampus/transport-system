@@ -125,6 +125,11 @@ create policy "attendance_select_auth" on transport.attendance
     student_id = auth.uid()
     or transport.current_role() in ('admin', 'transport_head', 'driver')
     or exists (select 1 from transport.parent_students ps where ps.parent_id = auth.uid() and ps.student_id = attendance.student_id)
+    or exists (
+      select 1 from transport.profiles me
+      join transport.profiles sibling on lower(sibling.parent_email) = lower(me.parent_email)
+      where me.id = auth.uid() and me.parent_email is not null and sibling.id = attendance.student_id
+    )
   );
 
 drop policy if exists "attendance_student_insert" on transport.attendance;
