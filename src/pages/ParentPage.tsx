@@ -33,13 +33,15 @@ const ALERT_ICON: Record<string, any> = {
   low_battery: BatteryLow, delay: Clock, geofence: MapPin, info: Bell,
 };
 
+let parentCache: { students: any[]; buses: any[]; stops: any[]; attendance: any[]; alerts: any[] } | null = null;
+
 export default function ParentDashboard() {
   const navigate = useNavigate();
   const { user, authLoading } = useAuth();
   const [data, setData] = useState<{
     students: any[]; buses: any[]; stops: any[]; attendance: any[]; alerts: any[];
-  }>({ students: [], buses: [], stops: [], attendance: [], alerts: [] });
-  const [loading, setLoading] = useState(true);
+  }>(parentCache ?? { students: [], buses: [], stops: [], attendance: [], alerts: [] });
+  const [loading, setLoading] = useState(!parentCache);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<string | null>(null);
 
@@ -56,6 +58,7 @@ export default function ParentDashboard() {
   const fetchData = useCallback(async () => {
     if (!user) return;
     const d = await fetchParentDashboard(user.id);
+    parentCache = d;
     setData(d);
     if (!selectedStudent && d.students.length > 0) {
       setSelectedStudent(d.students[0]?.id ?? null);
@@ -64,7 +67,7 @@ export default function ParentDashboard() {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    if (!parentCache) setLoading(true);
     fetchData().finally(() => setLoading(false));
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});

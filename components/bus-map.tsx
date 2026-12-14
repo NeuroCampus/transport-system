@@ -166,7 +166,7 @@ function GoogleBusMap({
   const selectedStop = stops.find(s => s.id === selectedStopId) ?? null;
 
   return (
-    <div className={`relative ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
+    <div className={`relative isolate z-0 ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
       <GoogleMap
         mapContainerClassName="w-full h-full"
         center={DEFAULT_CENTER}
@@ -575,7 +575,7 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMap
   };
 
   return (
-    <div className={`relative ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
+    <div className={`relative isolate z-0 ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
       <div ref={containerRef} className="w-full h-full z-0" />
 
       {/* Live Badge */}

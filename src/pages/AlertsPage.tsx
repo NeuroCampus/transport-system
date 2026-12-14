@@ -21,12 +21,14 @@ const ALERT_ICON: Record<string, any> = {
 
 type FilterType = 'all' | 'critical' | 'geofence' | 'info';
 
+let alertsCache: any[] | null = null;
+
 export default function AlertsPage() {
   const navigate = useNavigate();
   const { user, authLoading } = useAuth();
-  const [alerts, setAlerts] = useState<any[]>([]);
+  const [alerts, setAlerts] = useState<any[]>(alertsCache ?? []);
   const [filter, setFilter] = useState<FilterType>('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!alertsCache);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -37,12 +39,13 @@ export default function AlertsPage() {
   const loadAlerts = useCallback(async () => {
     if (!user) return;
     const data = await fetchAlerts();
+    alertsCache = data;
     setAlerts(data);
   }, [user]);
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    if (!alertsCache) setLoading(true);
     loadAlerts().finally(() => {
       setLoading(false);
       localStorage.setItem(`alerts_seen_at_${user.id}`, new Date().toISOString());

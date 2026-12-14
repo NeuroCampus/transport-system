@@ -30,13 +30,15 @@ function timeAgo(ts: string | null): string {
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
+let studentCache: { buses: any[]; stops: any[]; attendance: any[] } | null = null;
+
 export default function StudentDashboard() {
   const navigate = useNavigate();
   const { user, authLoading } = useAuth();
-  const [buses, setBuses] = useState<any[]>([]);
-  const [stops, setStops] = useState<any[]>([]);
-  const [attendance, setAttendance] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [buses, setBuses] = useState<any[]>(studentCache?.buses ?? []);
+  const [stops, setStops] = useState<any[]>(studentCache?.stops ?? []);
+  const [attendance, setAttendance] = useState<any[]>(studentCache?.attendance ?? []);
+  const [loading, setLoading] = useState(!studentCache);
   const [refreshing, setRefreshing] = useState(false);
   const [focusBusId, setFocusBusId] = useState<number | null>(null);
   const [checkingIn, setCheckingIn] = useState(false);
@@ -66,6 +68,7 @@ export default function StudentDashboard() {
       fetchRoutesAndStops(),
       fetchAttendance(user),
     ]);
+    studentCache = { buses: busesData, stops: routeData.stops || [], attendance: attData };
     setBuses(busesData);
     setStops(routeData.stops || []);
     setAttendance(attData);
@@ -73,7 +76,7 @@ export default function StudentDashboard() {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    if (!studentCache) setLoading(true);
     fetchData().finally(() => setLoading(false));
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});

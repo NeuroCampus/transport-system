@@ -9,11 +9,13 @@ import { fetchTrips } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { formatDateTime12 } from '@/lib/utils';
 
+let driverHistoryCache: any[] | null = null;
+
 export default function DriverHistoryPage() {
   const navigate = useNavigate();
   const { user, authLoading } = useAuth();
-  const [trips, setTrips] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [trips, setTrips] = useState<any[]>(driverHistoryCache ?? []);
+  const [loading, setLoading] = useState(!driverHistoryCache);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -25,12 +27,13 @@ export default function DriverHistoryPage() {
   const loadTrips = useCallback(async () => {
     if (!user) return;
     const data = await fetchTrips(user, 'all', 50);
+    driverHistoryCache = data;
     setTrips(data);
   }, [user]);
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    if (!driverHistoryCache) setLoading(true);
     loadTrips().finally(() => setLoading(false));
   }, [user, loadTrips]);
 
