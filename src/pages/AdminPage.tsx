@@ -1178,24 +1178,26 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Map Picker */}
-            <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col gap-3">
+              <div className="flex items-center justify-between shrink-0">
                 <h3 className="text-sm font-bold text-slate-900">Click Map to Pick Stop Coordinates</h3>
                 <span className="text-xs text-slate-500">{routeStops.length} stops on route</span>
               </div>
-              <BusMap
-                buses={[]}
-                stops={routeStops}
-                height="h-80"
-                previewStop={stopLat && stopLng ? { lat: parseFloat(stopLat), lng: parseFloat(stopLng), name: stopName || placeQuery } : null}
-                onMapClick={(lat, lng) => {
-                  setStopLat(lat.toFixed(6));
-                  setStopLng(lng.toFixed(6));
-                  toast.info(`Picked coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-                }}
-              />
+              <div className="flex-1 min-h-[380px]">
+                <BusMap
+                  buses={[]}
+                  stops={routeStops}
+                  height="h-full"
+                  previewStop={stopLat && stopLng ? { lat: parseFloat(stopLat), lng: parseFloat(stopLng), name: stopName || placeQuery } : null}
+                  onMapClick={(lat, lng) => {
+                    setStopLat(lat.toFixed(6));
+                    setStopLng(lng.toFixed(6));
+                    toast.info(`Picked coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+                  }}
+                />
+              </div>
             </div>
 
             {/* Add Stop Form & Ordered List */}
