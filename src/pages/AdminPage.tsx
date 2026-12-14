@@ -186,7 +186,7 @@ export default function AdminDashboard() {
   }, [user, fetchAll]);
 
   useMultiRealtime(
-    [{ table: 'trips' }, { table: 'locations', event: 'INSERT' }, { table: 'alerts', event: 'INSERT' }, { table: 'attendance', event: 'INSERT' }],
+    [{ table: 'buses' }, { table: 'trips' }, { table: 'locations', event: 'INSERT' }, { table: 'alerts', event: 'INSERT' }, { table: 'attendance', event: 'INSERT' }],
     () => { if (user) fetchAll(); },
     !!user
   );
@@ -672,23 +672,23 @@ export default function AdminDashboard() {
             <StatCard
               title="Active Buses"
               value={`${stats?.activeBuses ?? 0} / ${stats?.totalBuses ?? 0}`}
-              subtitle={`${stats?.totalDrivers ?? 0} drivers assigned`}
+              subtitle={`${stats?.maintenanceBuses ?? 0} maintenance · ${stats?.inactiveBuses ?? 0} inactive`}
               variant="primary"
               icon={<Bus className="w-4 h-4 text-[#0B1437]" />}
             />
             <StatCard
-              title="Today's Boardings"
-              value={stats?.todayAttendance ?? 0}
-              subtitle={`${stats?.totalStudents ?? 0} registered students`}
-              variant="secondary"
-              icon={<Users className="w-4 h-4 text-indigo-900" />}
-            />
-            <StatCard
-              title="Active Routes"
-              value={stats?.totalRoutes ?? 0}
-              subtitle={`${stops.length} mapped bus stops`}
+              title="Live Trips Now"
+              value={stats?.liveTrips ?? 0}
+              subtitle={`${stats?.completedTodayTrips ?? 0} completed today`}
               variant="accent"
               icon={<Navigation className="w-4 h-4 text-sky-900" />}
+            />
+            <StatCard
+              title="Routes & Stops"
+              value={stats?.totalRoutes ?? 0}
+              subtitle={`${stops.length} mapped bus stops`}
+              variant="secondary"
+              icon={<MapPin className="w-4 h-4 text-indigo-900" />}
             />
             <StatCard
               title="Unread Alerts"
