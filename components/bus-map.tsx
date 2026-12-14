@@ -329,12 +329,39 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: Bus
 
       const icon = L.divIcon({
         className: '',
-        iconSize: [72, 32],
-        iconAnchor: [36, 16],
+        iconSize: [56, 54],
+        iconAnchor: [28, 32],
         html: `
-          <div style="display:flex;align-items:center;gap:5px;background:#0B1437;color:#fff;padding:4px 10px;border-radius:9999px;font-family:Inter,sans-serif;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(11,20,55,0.35);border:2px solid #fff;white-space:nowrap;">
-            <span style="width:7px;height:7px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>
-            <span>${label}</span>
+          <div style="display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;">
+            <div style="position:relative;display:flex;align-items:center;justify-content:center;">
+              <span style="position:absolute;width:44px;height:44px;border-radius:9999px;background:${isConnected ? 'rgba(245,158,11,0.22)' : 'rgba(239,68,68,0.18)'};"></span>
+              <svg width="38" height="30" viewBox="0 0 48 38" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:relative;filter:drop-shadow(0 3px 6px rgba(11,20,55,0.35));">
+                <!-- Bus Body -->
+                <rect x="3" y="6" width="42" height="22" rx="6" fill="${isConnected ? '#F59E0B' : '#94A3B8'}" stroke="#0B1437" stroke-width="2"/>
+                <!-- Roof Stripe -->
+                <path d="M8 6H40C41.5 6 42.8 6.8 43.5 8H4.5C5.2 6.8 6.5 6 8 6Z" fill="#FDE68A"/>
+                <!-- Windows -->
+                <rect x="7" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+                <rect x="16" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+                <rect x="25" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+                <!-- Front Windshield -->
+                <path d="M34 10H40C41.1 10 42 10.9 42 12V17H34V10Z" fill="#BAE6FD" stroke="#0B1437" stroke-width="1.2"/>
+                <!-- Side Black Stripe -->
+                <rect x="4" y="19.5" width="40" height="2.2" fill="#0B1437"/>
+                <!-- Headlight & Tail Light -->
+                <circle cx="42.5" cy="24.5" r="1.6" fill="#FEF08A"/>
+                <circle cx="5.5" cy="24.5" r="1.5" fill="#EF4444"/>
+                <!-- Wheels -->
+                <circle cx="13" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
+                <circle cx="13" cy="29" r="1.5" fill="#CBD5E1"/>
+                <circle cx="35" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
+                <circle cx="35" cy="29" r="1.5" fill="#CBD5E1"/>
+              </svg>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;background:#0B1437;color:#fff;padding:2px 7px;border-radius:9999px;font-family:Inter,sans-serif;font-size:10px;font-weight:700;box-shadow:0 2px 6px rgba(11,20,55,0.3);border:1.5px solid #fff;white-space:nowrap;">
+              <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>
+              <span>${label}</span>
+            </div>
           </div>
         `,
       });
