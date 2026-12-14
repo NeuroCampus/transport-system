@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/common/AppShell';
 import { StatCard } from '@/components/common/StatCard';
@@ -191,8 +191,8 @@ export default function AdminDashboard() {
     setStops(routeData.stops || []);
     setAlerts(alertsData);
     setAllTrips(tripsData);
-    if (!selectedRouteId && routeData.routes?.length > 0) {
-      setSelectedRouteId(String(routeData.routes[0].id));
+    if (routeData.routes?.length > 0) {
+      setSelectedRouteId(prev => prev || String(routeData.routes[0].id));
     }
   }, [user]);
 
@@ -225,6 +225,34 @@ export default function AdminDashboard() {
   const routeStops = stops
     .filter(s => String(s.route_id) === selectedRouteId)
     .sort((a, b) => (a.stop_order ?? 0) - (b.stop_order ?? 0));
+
+  const stopRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const prevStopTopsRef = useRef<Record<number, number> | null>(null);
+  const [movingStopId, setMovingStopId] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const prevTops = prevStopTopsRef.current;
+    if (!prevTops) return;
+    prevStopTopsRef.current = null;
+
+    for (const s of routeStops) {
+      const el = stopRowRefs.current[s.id];
+      const oldTop = prevTops[s.id];
+      if (!el || oldTop === undefined) continue;
+      const newTop = el.getBoundingClientRect().top;
+      const deltaY = oldTop - newTop;
+      if (deltaY !== 0) {
+        el.style.transition = 'none';
+        el.style.transform = `translateY(${deltaY}px)`;
+        el.style.zIndex = s.id === movingStopId ? '10' : '1';
+        void el.offsetHeight;
+        requestAnimationFrame(() => {
+          el.style.transition = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)';
+          el.style.transform = 'translateY(0)';
+        });
+      }
+    }
+  }, [routeStops, movingStopId]);
 
   const openAddBus = () => {
     setEditingBus(null);
@@ -595,15 +623,34 @@ export default function AdminDashboard() {
   const handleMoveStop = async (index: number, dir: -1 | 1) => {
     const targetIdx = index + dir;
     if (targetIdx < 0 || targetIdx >= routeStops.length) return;
-    const a = routeStops[index];
-    const b = routeStops[targetIdx];
+
+    const tops: Record<number, number> = {};
+    for (const s of routeStops) {
+      const el = stopRowRefs.current[s.id];
+      if (el) tops[s.id] = el.getBoundingClientRect().top;
+    }
+    prevStopTopsRef.current = tops;
+
+    const reordered = [...routeStops];
+    [reordered[index], reordered[targetIdx]] = [reordered[targetIdx], reordered[index]];
+    const movedId = reordered[targetIdx].id;
+    const orderMap = new Map(reordered.map((s, idx) => [s.id, idx + 1]));
+    const prevStops = stops;
+
+    setMovingStopId(movedId);
+    setStops(curr =>
+      curr.map(s => (orderMap.has(s.id) ? { ...s, stop_order: orderMap.get(s.id)! } : s))
+    );
+    setTimeout(() => setMovingStopId(id => (id === movedId ? null : id)), 350);
+
     try {
-      await Promise.all([
-        updateStopOrder(a.id, b.stop_order ?? targetIdx + 1),
-        updateStopOrder(b.id, a.stop_order ?? index + 1),
-      ]);
-      await fetchAll();
+      await Promise.all(
+        reordered.map((stop, idx) =>
+          stop.stop_order !== idx + 1 ? updateStopOrder(stop.id, idx + 1) : Promise.resolve()
+        )
+      );
     } catch (err: any) {
+      setStops(prevStops);
       toast.error(err?.message || 'Reorder failed');
     }
   };
@@ -1243,7 +1290,20 @@ export default function AdminDashboard() {
                 <h3 className="text-sm font-bold text-slate-900 mb-3">Stop Sequence (1 → {routeStops.length})</h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {routeStops.map((s: any, idx: number) => (
-                    <div key={s.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                    <div
+                      key={s.id}
+                      ref={el => { stopRowRefs.current[s.id] = el; }}
+                      onTransitionEnd={e => {
+                        if (e.propertyName === 'transform') {
+                          e.currentTarget.style.zIndex = '';
+                        }
+                      }}
+                      className={`relative flex items-center justify-between p-3 rounded-2xl border transition-colors duration-300 ${
+                        movingStopId === s.id
+                          ? 'bg-emerald-50/90 border-emerald-300 shadow-sm'
+                          : 'bg-slate-50 border-slate-200/70'
+                      }`}
+                    >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-6 h-6 rounded-full bg-[#0B1437] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           {idx + 1}
