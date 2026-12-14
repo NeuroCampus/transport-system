@@ -42,14 +42,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
     driver: [
       { path: '/driver', name: 'Driver Console', icon: Navigation },
       { path: '/driver/history', name: 'Trip History', icon: Clock },
+      { path: '/alerts', name: 'Alerts & Notifications', icon: Bell, badge: unreadAlerts },
       { path: '/profile', name: 'Account & Security', icon: User },
     ],
     student: [
       { path: '/student', name: 'Bus Tracker & QR', icon: QrCode },
+      { path: '/alerts', name: 'Alerts & Notifications', icon: Bell, badge: unreadAlerts },
       { path: '/profile', name: 'Account & Parent Link', icon: User },
     ],
     parent: [
       { path: '/parent', name: 'Student Transit', icon: MapPin },
+      { path: '/alerts', name: 'Alerts & Notifications', icon: Bell, badge: unreadAlerts },
       { path: '/profile', name: 'Account & Security', icon: User },
     ],
   };

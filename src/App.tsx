@@ -9,6 +9,7 @@ import DriverHistoryPage from './pages/DriverHistoryPage';
 import StudentPage from './pages/StudentPage';
 import ParentPage from './pages/ParentPage';
 import ProfilePage from './pages/ProfilePage';
+import AlertsPage from './pages/AlertsPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 
@@ -25,6 +26,7 @@ export default function App() {
             <Route path="/student" element={<StudentPage />} />
             <Route path="/parent" element={<ParentPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

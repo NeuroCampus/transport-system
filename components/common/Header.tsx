@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { User as UserIcon, Menu, Bell } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import type { UserProfile } from '@/src/lib/api';
+import { supabase } from '@/lib/supabase/client';
+import { useRealtime } from '@/hooks/use-realtime';
 
 interface HeaderProps {
   user: UserProfile;
@@ -25,8 +27,56 @@ const ROLE_LABELS: Record<string, string> = {
   parent: 'PARENT',
 };
 
-export const Header: React.FC<HeaderProps> = ({ user, unreadAlerts = 0, onMenuClick }) => {
+export const Header: React.FC<HeaderProps> = ({ user, unreadAlerts, onMenuClick }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [liveCount, setLiveCount] = useState<number>(0);
+
+  const isAdmin = user.role === 'admin' || user.role === 'transport_head';
+  const isStudentOrParent = user.role === 'student' || user.role === 'parent';
+
+  const fetchUnreadCount = useCallback(async () => {
+    if (isAdmin) {
+      const { count } = await supabase
+        .from('alerts')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_read', false);
+      setLiveCount(count ?? 0);
+      return;
+    }
+
+    const seenKey = `alerts_seen_at_${user.id}`;
+    const lastSeen = localStorage.getItem(seenKey);
+
+    let query = supabase
+      .from('alerts')
+      .select('*', { count: 'exact', head: true });
+
+    if (isStudentOrParent) {
+      query = query.in('type', ['geofence', 'delay', 'info']);
+    }
+    if (lastSeen) {
+      query = query.gt('created_at', lastSeen);
+    } else {
+      query = query.eq('is_read', false);
+    }
+
+    const { count } = await query;
+    setLiveCount(count ?? 0);
+  }, [isAdmin, isStudentOrParent, user.id]);
+
+  useEffect(() => {
+    fetchUnreadCount();
+  }, [fetchUnreadCount, location.pathname, location.search]);
+
+  useRealtime({
+    table: 'alerts',
+    enabled: !!user,
+    onData: fetchUnreadCount,
+  });
+
+  const displayCount = unreadAlerts !== undefined ? unreadAlerts : liveCount;
+  const alertsPath = isAdmin ? '/admin?tab=alerts' : '/alerts';
 
   return (
     <header className="h-16 px-4 sm:px-6 flex items-center justify-between border-b border-slate-200/80 bg-white sticky top-0 z-30 shrink-0">
@@ -44,18 +94,19 @@ export const Header: React.FC<HeaderProps> = ({ user, unreadAlerts = 0, onMenuCl
       </div>
 
       <div className="flex items-center gap-3">
-        {unreadAlerts > 0 && (
-          <button
-            onClick={() => navigate('/admin?tab=alerts')}
-            className="relative p-2 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 hover:bg-slate-100 transition-colors"
-            title="Unread alerts"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-600 rounded-full text-[9px] flex items-center justify-center text-white font-bold">
-              {unreadAlerts > 9 ? '9+' : unreadAlerts}
+        <button
+          onClick={() => navigate(alertsPath)}
+          className="relative p-2 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+          title="Alerts & Notifications"
+          aria-label="Alerts & Notifications"
+        >
+          <Bell className="w-4 h-4" />
+          {displayCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-600 rounded-full text-[10px] flex items-center justify-center text-white font-bold">
+              {displayCount > 99 ? '99+' : displayCount}
             </span>
-          </button>
-        )}
+          )}
+        </button>
 
         <button
           onClick={() => navigate('/profile')}

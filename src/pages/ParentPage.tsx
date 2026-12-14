@@ -78,12 +78,14 @@ export default function ParentDashboard() {
     (table, payload) => {
       if (!user) return;
       if (table === 'alerts' && payload.new) {
-        const alert = payload.new as { title?: string; message?: string };
-        const title = alert.title || 'Transit Alert';
-        const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
-        toast.info(title, { description: message });
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          try { new Notification(title, { body: message }); } catch { /* ignore */ }
+        const alert = payload.new as { title?: string; message?: string; type?: string };
+        if (alert.type === 'geofence' || alert.type === 'delay' || alert.type === 'info') {
+          const title = alert.title || 'Transit Alert';
+          const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
+          toast.info(title, { description: message });
+          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+            try { new Notification(title, { body: message }); } catch { /* ignore */ }
+          }
         }
       }
       fetchData();

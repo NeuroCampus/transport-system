@@ -694,7 +694,9 @@ export async function fetchParentDashboard(parentId: string) {
     .order('created_at', { ascending: false })
     .limit(15);
 
-  const routeAlerts = (alerts ?? []).filter((a: any) => a.severity !== 'info' || a.type === 'geofence');
+  const routeAlerts = (alerts ?? []).filter((a: any) =>
+    a.type === 'geofence' || a.type === 'delay' || a.type === 'info'
+  );
 
   return {
     students,

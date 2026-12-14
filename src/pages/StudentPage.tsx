@@ -88,12 +88,14 @@ export default function StudentDashboard() {
       if (!user) return;
       if (table === 'alerts' && payload.new) {
         const alert = payload.new as { title?: string; message?: string; type?: string };
-        const title = alert.title || 'Transit Update';
-        const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
-        setLiveAlert({ title, message });
-        toast.info(title, { description: message });
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          try { new Notification(title, { body: message }); } catch { /* ignore */ }
+        if (alert.type === 'geofence' || alert.type === 'delay' || alert.type === 'info') {
+          const title = alert.title || 'Transit Update';
+          const message = (alert.message || '').replace(/\s*\[stop:\d+\]/g, '');
+          setLiveAlert({ title, message });
+          toast.info(title, { description: message });
+          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+            try { new Notification(title, { body: message }); } catch { /* ignore */ }
+          }
         }
       }
       fetchData();
