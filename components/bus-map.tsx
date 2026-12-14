@@ -1,14 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useLoadScript, GoogleMap, MarkerF, InfoWindowF, PolylineF } from '@react-google-maps/api';
-import { LocateFixed } from 'lucide-react';
+import { LocateFixed, Navigation } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 const MAP_LIBRARIES: ('places' | 'geometry')[] = ['places', 'geometry'];
 const DEFAULT_CENTER = { lat: 12.9400, lng: 77.6280 };
-const ROUTE_COLORS = ['#f59e0b', '#0ea5e9', '#10b981', '#8b5cf6', '#ef4444'];
+const ROUTE_COLORS = ['#0D9488', '#0B1437', '#F59E0B', '#6366F1', '#EF4444'];
 
 function timeAgo(ts?: string): string {
   if (!ts) return 'Never';
@@ -16,6 +16,17 @@ function timeAgo(ts?: string): string {
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export interface BusPosition {
@@ -245,15 +256,57 @@ function GoogleBusMap({
   );
 }
 
+function buildSchoolBusIcon(bus: BusPosition, facingLeft = false): L.DivIcon {
+  const isConnected = bus.tracking_status === 'connected';
+  const dotColor = isConnected ? '#10b981' : '#ef4444';
+  const label = bus.bus_number.split('-').pop() || bus.bus_number;
+  const flip = facingLeft ? 'transform:scaleX(-1);' : '';
+
+  return L.divIcon({
+    className: '',
+    iconSize: [56, 54],
+    iconAnchor: [28, 32],
+    html: `
+      <div style="display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;">
+        <div style="position:relative;display:flex;align-items:center;justify-content:center;">
+          <span style="position:absolute;width:44px;height:44px;border-radius:9999px;background:${isConnected ? 'rgba(245,158,11,0.22)' : 'rgba(239,68,68,0.18)'};"></span>
+          <svg width="38" height="30" viewBox="0 0 48 38" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:relative;filter:drop-shadow(0 3px 6px rgba(11,20,55,0.35));${flip}">
+            <rect x="3" y="6" width="42" height="22" rx="6" fill="${isConnected ? '#F59E0B' : '#94A3B8'}" stroke="#0B1437" stroke-width="2"/>
+            <path d="M8 6H40C41.5 6 42.8 6.8 43.5 8H4.5C5.2 6.8 6.5 6 8 6Z" fill="#FDE68A"/>
+            <rect x="7" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+            <rect x="16" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+            <rect x="25" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
+            <path d="M34 10H40C41.1 10 42 10.9 42 12V17H34V10Z" fill="#BAE6FD" stroke="#0B1437" stroke-width="1.2"/>
+            <rect x="4" y="19.5" width="40" height="2.2" fill="#0B1437"/>
+            <circle cx="42.5" cy="24.5" r="1.6" fill="#FEF08A"/>
+            <circle cx="5.5" cy="24.5" r="1.5" fill="#EF4444"/>
+            <circle cx="13" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
+            <circle cx="13" cy="29" r="1.5" fill="#CBD5E1"/>
+            <circle cx="35" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
+            <circle cx="35" cy="29" r="1.5" fill="#CBD5E1"/>
+          </svg>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;background:#0B1437;color:#fff;padding:2px 7px;border-radius:9999px;font-family:Inter,sans-serif;font-size:10px;font-weight:700;box-shadow:0 2px 6px rgba(11,20,55,0.3);border:1.5px solid #fff;white-space:nowrap;">
+          <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>
+          <span>${label}</span>
+        </div>
+      </div>
+    `,
+  });
+}
+
 /**
- * Real interactive OpenStreetMap powered by Leaflet (no API key required).
+ * Real interactive OpenStreetMap with OSRM road routing, smooth GPS glide, and live ETA.
  */
 function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: BusMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const busMarkersRef = useRef<Map<number, { marker: L.Marker; lat: number; lng: number; anim?: number }>>(new Map());
+  const routeCacheRef = useRef<Map<string, [number, number][]>>(new Map());
   const hasFittedRef = useRef(false);
 
+  // Initialize Leaflet map once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -268,124 +321,162 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: Bus
       maxZoom: 19,
     }).addTo(map);
 
-    const group = L.layerGroup().addTo(map);
+    routeLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
-    layerGroupRef.current = group;
 
     return () => {
+      busMarkersRef.current.forEach(v => { if (v.anim) cancelAnimationFrame(v.anim); });
+      busMarkersRef.current.clear();
       map.remove();
       mapRef.current = null;
-      layerGroupRef.current = null;
+      routeLayerRef.current = null;
       hasFittedRef.current = false;
     };
   }, []);
 
+  // Draw road-snapped routes (OSRM) + stop markers
   useEffect(() => {
     const map = mapRef.current;
-    const group = layerGroupRef.current;
-    if (!map || !group) return;
+    const routeLayer = routeLayerRef.current;
+    if (!map || !routeLayer) return;
 
-    group.clearLayers();
+    let cancelled = false;
+    routeLayer.clearLayers();
 
-    // Route polylines
     const routeGroups: Record<number, Stop[]> = {};
     stops.forEach(s => {
       if (!routeGroups[s.route_id]) routeGroups[s.route_id] = [];
       routeGroups[s.route_id].push(s);
     });
 
-    Object.values(routeGroups).forEach((routeStops, idx) => {
-      if (routeStops.length < 2) return;
-      L.polyline(
-        routeStops.map(s => [s.lat, s.lng] as [number, number]),
-        {
-          color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
-          weight: 4,
-          opacity: 0.75,
-          dashArray: '6, 6',
+    const drawRoutes = async () => {
+      const entries = Object.entries(routeGroups);
+      for (let idx = 0; idx < entries.length; idx++) {
+        const [routeId, routeStops] = entries[idx];
+        if (routeStops.length < 2) continue;
+
+        const color = ROUTE_COLORS[idx % ROUTE_COLORS.length];
+        const key = `${routeId}:${routeStops.map(s => `${s.lat},${s.lng}`).join('|')}`;
+        let roadCoords = routeCacheRef.current.get(key);
+
+        if (!roadCoords) {
+          try {
+            const coordStr = routeStops.map(s => `${s.lng},${s.lat}`).join(';');
+            const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`);
+            if (res.ok) {
+              const json = await res.json();
+              const coords = json?.routes?.[0]?.geometry?.coordinates;
+              if (Array.isArray(coords) && coords.length > 1) {
+                roadCoords = coords.map((c: [number, number]) => [c[1], c[0]] as [number, number]);
+                routeCacheRef.current.set(key, roadCoords);
+              }
+            }
+          } catch {
+            // Fallback to direct stop-to-stop polyline if OSRM is unreachable
+          }
         }
-      ).addTo(group);
-    });
 
-    // Stop markers
-    stops.forEach(stop => {
-      L.circleMarker([stop.lat, stop.lng], {
-        radius: 6,
-        fillColor: '#0284c7',
-        color: '#ffffff',
-        weight: 2,
-        fillOpacity: 0.95,
-      })
-        .bindPopup(`<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>${stop.name}</strong><br/><span style="color:#64748b;">Bus Stop</span></div>`)
-        .addTo(group);
-    });
+        if (cancelled) return;
+        const pts = roadCoords ?? routeStops.map(s => [s.lat, s.lng] as [number, number]);
 
-    // Live bus markers
-    const validBuses = buses.filter(b => b.current_lat != null && b.current_lng != null);
-    validBuses.forEach(bus => {
-      const isConnected = bus.tracking_status === 'connected';
-      const dotColor = isConnected ? '#10b981' : '#ef4444';
-      const label = bus.bus_number.split('-').pop() || bus.bus_number;
+        // Outer casing + inner route stroke (Swiggy/Zomato style)
+        L.polyline(pts, { color: '#0B1437', weight: 6, opacity: 0.25, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer);
+        L.polyline(pts, { color, weight: 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer);
+      }
 
-      const icon = L.divIcon({
-        className: '',
-        iconSize: [56, 54],
-        iconAnchor: [28, 32],
-        html: `
-          <div style="display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;">
-            <div style="position:relative;display:flex;align-items:center;justify-content:center;">
-              <span style="position:absolute;width:44px;height:44px;border-radius:9999px;background:${isConnected ? 'rgba(245,158,11,0.22)' : 'rgba(239,68,68,0.18)'};"></span>
-              <svg width="38" height="30" viewBox="0 0 48 38" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:relative;filter:drop-shadow(0 3px 6px rgba(11,20,55,0.35));">
-                <!-- Bus Body -->
-                <rect x="3" y="6" width="42" height="22" rx="6" fill="${isConnected ? '#F59E0B' : '#94A3B8'}" stroke="#0B1437" stroke-width="2"/>
-                <!-- Roof Stripe -->
-                <path d="M8 6H40C41.5 6 42.8 6.8 43.5 8H4.5C5.2 6.8 6.5 6 8 6Z" fill="#FDE68A"/>
-                <!-- Windows -->
-                <rect x="7" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
-                <rect x="16" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
-                <rect x="25" y="10" width="7" height="7" rx="1.5" fill="#E0F2FE" stroke="#0B1437" stroke-width="1.2"/>
-                <!-- Front Windshield -->
-                <path d="M34 10H40C41.1 10 42 10.9 42 12V17H34V10Z" fill="#BAE6FD" stroke="#0B1437" stroke-width="1.2"/>
-                <!-- Side Black Stripe -->
-                <rect x="4" y="19.5" width="40" height="2.2" fill="#0B1437"/>
-                <!-- Headlight & Tail Light -->
-                <circle cx="42.5" cy="24.5" r="1.6" fill="#FEF08A"/>
-                <circle cx="5.5" cy="24.5" r="1.5" fill="#EF4444"/>
-                <!-- Wheels -->
-                <circle cx="13" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
-                <circle cx="13" cy="29" r="1.5" fill="#CBD5E1"/>
-                <circle cx="35" cy="29" r="4.5" fill="#0B1437" stroke="#FFFFFF" stroke-width="1.5"/>
-                <circle cx="35" cy="29" r="1.5" fill="#CBD5E1"/>
-              </svg>
-            </div>
-            <div style="display:flex;align-items:center;gap:4px;background:#0B1437;color:#fff;padding:2px 7px;border-radius:9999px;font-family:Inter,sans-serif;font-size:10px;font-weight:700;box-shadow:0 2px 6px rgba(11,20,55,0.3);border:1.5px solid #fff;white-space:nowrap;">
-              <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>
-              <span>${label}</span>
-            </div>
-          </div>
-        `,
+      // Stop pins
+      stops.forEach(stop => {
+        L.circleMarker([stop.lat, stop.lng], {
+          radius: 6,
+          fillColor: '#ffffff',
+          color: '#0B1437',
+          weight: 2.5,
+          fillOpacity: 1,
+        })
+          .bindPopup(`<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>${stop.name}</strong><br/><span style="color:#64748b;">Bus Stop</span></div>`)
+          .addTo(routeLayer);
       });
+    };
 
-      L.marker([bus.current_lat!, bus.current_lng!], { icon })
-        .bindPopup(`
-          <div style="font-family:Inter,sans-serif;font-size:12px;min-width:150px;">
-            <div style="font-weight:700;color:#0f172a;margin-bottom:2px;">${bus.bus_number}</div>
-            <div style="color:#475569;margin-bottom:4px;">${bus.route_name}</div>
-            <div style="color:#64748b;font-size:11px;">
-              Driver: <strong>${bus.driver_name || 'N/A'}</strong><br/>
-              Speed: <strong>${bus.current_speed} km/h</strong><br/>
-              Status: <strong style="color:${dotColor};">${isConnected ? 'Live' : 'Disconnected'}</strong>
-            </div>
-          </div>
-        `)
-        .addTo(group);
+    drawRoutes();
+    return () => { cancelled = true; };
+  }, [stops]);
+
+  // Smoothly animate live bus markers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const validBuses = buses.filter(b => b.current_lat != null && b.current_lng != null);
+    const activeIds = new Set(validBuses.map(b => b.id));
+
+    // Remove markers for buses no longer present
+    busMarkersRef.current.forEach((entry, id) => {
+      if (!activeIds.has(id)) {
+        if (entry.anim) cancelAnimationFrame(entry.anim);
+        entry.marker.remove();
+        busMarkersRef.current.delete(id);
+      }
     });
 
-    // Focus or auto-fit
+    validBuses.forEach(bus => {
+      const targetLat = bus.current_lat!;
+      const targetLng = bus.current_lng!;
+      const isConnected = bus.tracking_status === 'connected';
+      const popupHtml = `
+        <div style="font-family:Inter,sans-serif;font-size:12px;min-width:155px;">
+          <div style="font-weight:700;color:#0f172a;margin-bottom:2px;">${bus.bus_number}</div>
+          <div style="color:#475569;margin-bottom:4px;">${bus.route_name}</div>
+          <div style="color:#64748b;font-size:11px;">
+            Driver: <strong>${bus.driver_name || 'N/A'}</strong><br/>
+            Speed: <strong>${bus.current_speed} km/h</strong><br/>
+            Status: <strong style="color:${isConnected ? '#10b981' : '#ef4444'};">${isConnected ? 'Live' : 'Disconnected'}</strong>
+          </div>
+        </div>
+      `;
+
+      const existing = busMarkersRef.current.get(bus.id);
+      if (!existing) {
+        const marker = L.marker([targetLat, targetLng], {
+          icon: buildSchoolBusIcon(bus, false),
+          zIndexOffset: 500,
+        })
+          .bindPopup(popupHtml)
+          .addTo(map);
+        busMarkersRef.current.set(bus.id, { marker, lat: targetLat, lng: targetLng });
+      } else {
+        existing.marker.setPopupContent(popupHtml);
+        const startLat = existing.lat;
+        const startLng = existing.lng;
+        if (startLat !== targetLat || startLng !== targetLng) {
+          const facingLeft = targetLng < startLng;
+          existing.marker.setIcon(buildSchoolBusIcon(bus, facingLeft));
+
+          if (existing.anim) cancelAnimationFrame(existing.anim);
+          const startTime = performance.now();
+          const duration = 1200;
+
+          const step = (now: number) => {
+            const t = Math.min(1, (now - startTime) / duration);
+            const eased = 1 - Math.pow(1 - t, 3);
+            const curLat = startLat + (targetLat - startLat) * eased;
+            const curLng = startLng + (targetLng - startLng) * eased;
+            existing.marker.setLatLng([curLat, curLng]);
+            existing.lat = curLat;
+            existing.lng = curLng;
+            if (t < 1) {
+              existing.anim = requestAnimationFrame(step);
+            }
+          };
+          existing.anim = requestAnimationFrame(step);
+        }
+      }
+    });
+
     if (focusBusId != null) {
       const focused = validBuses.find(b => b.id === focusBusId);
       if (focused) {
-        map.setView([focused.current_lat!, focused.current_lng!], 16, { animate: true });
+        map.panTo([focused.current_lat!, focused.current_lng!], { animate: true });
         return;
       }
     }
@@ -402,6 +493,26 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: Bus
       }
       hasFittedRef.current = true;
     }
+  }, [buses, stops, focusBusId]);
+
+  // Compute Swiggy/Zomato style live ETA for the primary/focused bus
+  const liveEta = useMemo(() => {
+    const valid = buses.filter(b => b.current_lat != null && b.current_lng != null);
+    const target = (focusBusId != null ? valid.find(b => b.id === focusBusId) : valid[0]) ?? null;
+    if (!target || stops.length === 0) return null;
+
+    let nearest = stops[0];
+    let minKm = Infinity;
+    for (const s of stops) {
+      const d = haversineKm(target.current_lat!, target.current_lng!, s.lat, s.lng);
+      if (d < minKm) {
+        minKm = d;
+        nearest = s;
+      }
+    }
+    const speedKmh = Math.max(target.current_speed || 0, 25);
+    const mins = Math.max(1, Math.round((minKm / speedKmh) * 60));
+    return { busNumber: target.bus_number, stopName: nearest.name, mins, km: minKm.toFixed(1) };
   }, [buses, stops, focusBusId]);
 
   const centerOnBus = () => {
@@ -428,10 +539,31 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full' }: Bus
   return (
     <div className={`relative ${height} rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50`}>
       <div ref={containerRef} className="w-full h-full z-0" />
+
+      {/* Live Badge */}
       <div className="absolute top-3 right-3 z-[400] flex items-center gap-1.5 bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-full px-3 py-1 text-xs font-semibold text-slate-800 shadow-xs pointer-events-none">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
         {buses.filter(b => b.tracking_status === 'connected').length} live
       </div>
+
+      {/* Swiggy/Zomato Style Live ETA Card */}
+      {liveEta && (
+        <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-2xl px-3.5 py-2 shadow-md flex items-center gap-2.5 max-w-[65%]">
+          <div className="w-7 h-7 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+            <Navigation className="w-3.5 h-3.5 text-emerald-700" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-900 truncate">
+              Near {liveEta.stopName} · ~{liveEta.mins} min
+            </div>
+            <div className="text-[10px] text-slate-500 truncate">
+              {liveEta.busNumber} · {liveEta.km} km away
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Current Bus Location Button */}
       <button
         type="button"
         onClick={centerOnBus}
