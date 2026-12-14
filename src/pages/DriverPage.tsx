@@ -8,7 +8,7 @@ import { useMultiRealtime } from '@/hooks/use-realtime';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Play, Square, Navigation, Battery, Shield, Users, Clock,
-  CheckCircle, QrCode, Radio, ExternalLink, MapPin, Bus
+  CheckCircle, QrCode, Radio, ExternalLink, MapPin, Bus, Search
 } from 'lucide-react';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -31,6 +31,7 @@ export default function DriverDashboard() {
   const [battery, setBattery] = useState<number | null>(null);
   const [tripDuration, setTripDuration] = useState(0);
   const [attendance, setAttendance] = useState<any[]>([]);
+  const [attSearch, setAttSearch] = useState('');
   const [stops, setStops] = useState<any[]>([]);
   const [assignedBus, setAssignedBus] = useState<any | null>(null);
   const [direction, setDirection] = useState<'pickup' | 'drop'>('pickup');
@@ -285,6 +286,11 @@ export default function DriverDashboard() {
 
   const checkedInCount = attendance.filter((a: any) => !a.checkout_time).length;
   const checkedOutCount = attendance.filter((a: any) => Boolean(a.checkout_time)).length;
+  const filteredAttendance = attSearch.trim()
+    ? attendance.filter((a: any) => (a.student_name || '').toLowerCase().includes(attSearch.trim().toLowerCase()))
+    : attendance;
+  const checkedInList = filteredAttendance.filter((a: any) => !a.checkout_time);
+  const checkedOutList = filteredAttendance.filter((a: any) => Boolean(a.checkout_time));
 
   const busUnavailable = !assignedBus || (assignedBus.status && assignedBus.status !== 'active');
 
@@ -433,9 +439,9 @@ export default function DriverDashboard() {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Live Map */}
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Live Route Map</h2>
@@ -446,23 +452,25 @@ export default function DriverDashboard() {
               label={tripActive ? (currentPos ? 'GPS Active' : 'Acquiring GPS') : 'Standby'}
             />
           </div>
-          <BusMap
-            buses={tripActive && currentPos ? [{
-              id: tripId || 1,
-              bus_number: assignedBus?.number || 'My Bus',
-              route_name: assignedBus?.route_name || 'Active Route',
-              route_color: assignedBus?.route_color || '#f59e0b',
-              current_lat: currentPos.lat,
-              current_lng: currentPos.lng,
-              current_speed: speed,
-              tracking_status: 'connected',
-              driver_name: user.name,
-            }] : []}
-            stops={orderedStops}
-            height="h-80"
-          />
+          <div className="flex-1 min-h-[360px]">
+            <BusMap
+              buses={tripActive && currentPos ? [{
+                id: tripId || 1,
+                bus_number: assignedBus?.number || 'My Bus',
+                route_name: assignedBus?.route_name || 'Active Route',
+                route_color: assignedBus?.route_color || '#f59e0b',
+                current_lat: currentPos.lat,
+                current_lng: currentPos.lng,
+                current_speed: speed,
+                tracking_status: 'connected',
+                driver_name: user.name,
+              }] : []}
+              stops={orderedStops}
+              height="h-full min-h-[360px]"
+            />
+          </div>
           {orderedStops.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
               {orderedStops.map((s: any, idx: number) => (
                 <div key={s.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700">
                   <span className="w-4 h-4 rounded-full bg-[#0B1437] text-white text-[10px] flex items-center justify-center font-bold">{idx + 1}</span>
@@ -497,7 +505,7 @@ export default function DriverDashboard() {
                 <div className="col-span-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
                   <div className="text-slate-400 font-semibold uppercase text-[10px]">Assigned Route</div>
                   <div className="font-bold text-slate-900 text-sm mt-0.5">
-                    {assignedBus.route_name || 'No route assigned'} ({orderedStops.length} stops)
+                    {assignedBus.route_name || 'No route assigned'} ({orderedStops.length} {orderedStops.length === 1 ? 'stop' : 'stops'})
                   </div>
                 </div>
               </div>
@@ -528,49 +536,93 @@ export default function DriverDashboard() {
               </div>
             )}
           </div>
+        </div>
+      </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#0B1437]" />
-                Student Attendance ({attendance.length})
-              </h2>
-              <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {checkedInCount} Checked In
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                  {checkedOutCount} Checked Out
-                </span>
-              </div>
+      {/* Student Attendance (Separate Full-Width Section: Checked In vs Checked Out) */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0B1437]" />
+              Student Attendance ({attendance.length})
+            </h2>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {checkedInCount} Checked In
+              </span>
+              <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                {checkedOutCount} Checked Out
+              </span>
             </div>
-            <div className="space-y-2 max-h-56 overflow-y-auto">
-              {attendance.map((a: any) => {
-                const isOut = Boolean(a.checkout_time);
-                return (
-                  <div key={a.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70 gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CheckCircle className={`w-4 h-4 shrink-0 ${isOut ? 'text-slate-400' : 'text-emerald-600'}`} />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">{a.student_name || 'Student'}</div>
-                        <div className="text-[10px] text-slate-500">
-                          In: {formatTime12(a.boarding_time)}
-                          {isOut ? ` · Out: ${formatTime12(a.checkout_time)}` : ''}
-                        </div>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={attSearch}
+              onChange={(e) => setAttSearch(e.target.value)}
+              placeholder="Search student name…"
+              className="w-full pl-9 pr-3.5 py-2 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B1437] focus:bg-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Checked In */}
+          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/30 p-4 flex flex-col">
+            <div className="text-xs font-bold text-emerald-800 uppercase tracking-wider mb-3 shrink-0">
+              Checked In ({checkedInList.length})
+            </div>
+            <div className="space-y-2 h-72 overflow-y-auto pr-1.5">
+              {checkedInList.map((a: any, idx: number) => (
+                <div key={a.id} className="flex items-center justify-between p-3 rounded-2xl bg-white border border-emerald-200/70 gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">{a.student_name || 'Student'}</div>
+                      <div className="text-[11px] text-slate-500">In: {formatTime12(a.boarding_time)}</div>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                    Checked In
+                  </span>
+                </div>
+              ))}
+              {checkedInList.length === 0 && (
+                <p className="text-xs text-slate-400 text-center py-8">No students currently on board.</p>
+              )}
+            </div>
+          </div>
+
+          {/* Checked Out */}
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 flex flex-col">
+            <div className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 shrink-0">
+              Checked Out ({checkedOutList.length})
+            </div>
+            <div className="space-y-2 h-72 overflow-y-auto pr-1.5">
+              {checkedOutList.map((a: any, idx: number) => (
+                <div key={a.id} className="flex items-center justify-between p-3 rounded-2xl bg-white border border-slate-200/70 gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">{a.student_name || 'Student'}</div>
+                      <div className="text-[11px] text-slate-500">
+                        In: {formatTime12(a.boarding_time)} · Out: {formatTime12(a.checkout_time)}
                       </div>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
-                      isOut
-                        ? 'bg-slate-100 text-slate-600 border-slate-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    }`}>
-                      {isOut ? 'Checked Out' : 'Checked In'}
-                    </span>
                   </div>
-                );
-              })}
-              {attendance.length === 0 && (
-                <p className="text-sm text-slate-400 text-center py-6">No students checked in yet.</p>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                    Checked Out
+                  </span>
+                </div>
+              ))}
+              {checkedOutList.length === 0 && (
+                <p className="text-xs text-slate-400 text-center py-8">No students checked out yet.</p>
               )}
             </div>
           </div>
