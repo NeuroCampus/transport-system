@@ -192,9 +192,9 @@ export default function AdminDashboard() {
     setStops(routeData.stops || []);
     setAlerts(alertsData);
     setAllTrips(tripsData);
-    if (routeData.routes?.length > 0) {
-      setSelectedRouteId(prev => prev || String(routeData.routes[0].id));
-    }
+    setSelectedRouteId(prev =>
+      prev && (routeData.routes || []).some((r: any) => String(r.id) === prev) ? prev : ''
+    );
   }, [user]);
 
   useEffect(() => {
@@ -1119,9 +1119,19 @@ export default function AdminDashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               {routes.length > 0 && (
-                <Select value={selectedRouteId} onValueChange={setSelectedRouteId}>
+                <Select
+                  value={selectedRouteId}
+                  onValueChange={(val) => {
+                    setSelectedRouteId(val);
+                    setStopName('');
+                    setStopLat('');
+                    setStopLng('');
+                    setPlaceQuery('');
+                    setPlaceSuggestions([]);
+                  }}
+                >
                   <SelectTrigger className="w-56 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
-                    <SelectValue placeholder="Select a route" />
+                    <SelectValue placeholder="Choose route" />
                   </SelectTrigger>
                   <SelectContent className="rounded-2xl bg-white border-slate-200">
                     {routes.map((r: any) => (
@@ -1178,6 +1188,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
+          {selectedRouteId ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Map Picker */}
             <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col gap-3">
@@ -1187,6 +1198,7 @@ export default function AdminDashboard() {
               </div>
               <div className="flex-1 min-h-[380px]">
                 <BusMap
+                  key={selectedRouteId}
                   buses={[]}
                   stops={routeStops}
                   height="h-full"
@@ -1345,6 +1357,17 @@ export default function AdminDashboard() {
               </div>
             </div>
           </div>
+          ) : (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-12 text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
+                <MapPin className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">Choose a Route</h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Select a route from the dropdown above to view its map, add stops, or reorder pickup sequence — or click <span className="font-semibold text-slate-700">New Route</span> to create one.
+              </p>
+            </div>
+          )}
         </div>
       )}
 
