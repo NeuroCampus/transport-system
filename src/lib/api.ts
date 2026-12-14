@@ -836,3 +836,67 @@ export async function fetchTripAttendanceReport(tripId: number, routeId: number 
     };
   });
 }
+
+export async function fetchAllUsers() {
+  // Try Edge Function first (includes emails from auth.users)
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    method: 'POST',
+    body: { action: 'list' },
+  });
+  if (!error && data?.users) {
+    return data.users as any[];
+  }
+  // Fallback to transport.profiles if Edge Function is not deployed yet
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('id, name, role, route_id, phone, created_at')
+    .order('created_at', { ascending: false });
+  return (profiles ?? []).map((p: any) => ({ ...p, email: '' }));
+}
+
+export async function adminCreateUser(payload: {
+  name: string;
+  email: string;
+  password: string;
+  role: 'driver' | 'student' | 'parent' | 'transport_head' | 'admin';
+  phone?: string;
+  route_id?: number | null;
+}) {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    method: 'POST',
+    body: { action: 'create', ...payload },
+  });
+  if (error) throw new Error(error.message || 'Deploy admin-manage-users Edge Function to create users');
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+export async function adminUpdateUserProfile(
+  userId: string,
+  payload: {
+    name: string;
+    role: 'driver' | 'student' | 'parent' | 'transport_head' | 'admin';
+    phone?: string | null;
+    route_id?: number | null;
+  }
+) {
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      name: payload.name,
+      role: payload.role,
+      phone: payload.phone ?? null,
+      route_id: payload.route_id ?? null,
+    })
+    .eq('id', userId);
+  if (error) throw new Error(error.message);
+}
+
+export async function adminDeleteUser(userId: string) {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    method: 'POST',
+    body: { action: 'delete', user_id: userId },
+  });
+  if (error) throw new Error(error.message || 'Failed to delete user');
+  if (data?.error) throw new Error(data.error);
+}

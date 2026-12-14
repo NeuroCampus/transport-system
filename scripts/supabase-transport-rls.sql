@@ -66,7 +66,7 @@ create policy "profiles_select_auth" on transport.profiles
 
 drop policy if exists "profiles_update_own" on transport.profiles;
 create policy "profiles_update_own" on transport.profiles
-  for update to authenticated using (auth.uid() = id);
+  for update to authenticated using (auth.uid() = id or transport.current_role() in ('admin', 'transport_head'));
 
 -- routes & stops (readable by all authenticated users, writable by admin/transport_head)
 drop policy if exists "routes_select_auth" on transport.routes;

@@ -26,6 +26,7 @@ import {
   fetchAlerts, fetchAttendance, markAlertRead as apiMarkAlertRead,
   createRoute, updateRoute, deleteRoute, createStop, updateStop, updateStopOrder, deleteStop,
   createBus, updateBus, deleteBus,
+  fetchAllUsers, adminCreateUser, adminUpdateUserProfile, adminDeleteUser,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ let adminCache: {
   stats: any;
   buses: any[];
   drivers: any[];
+  allUsers: any[];
   routes: any[];
   stops: any[];
   alerts: any[];
@@ -61,7 +63,7 @@ const ALERT_ICON: Record<string, any> = {
   low_battery: BatteryLow, delay: Clock, geofence: MapPin, info: Bell,
 };
 
-type Tab = 'overview' | 'fleet' | 'routes' | 'alerts' | 'attendance';
+type Tab = 'overview' | 'fleet' | 'routes' | 'users' | 'alerts' | 'attendance';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -78,12 +80,23 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = (searchParams.get('tab') as Tab) || 'overview';
-  const tab: Tab = ['overview', 'fleet', 'routes', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
+  const tab: Tab = ['overview', 'fleet', 'routes', 'users', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
 
   const { user, authLoading } = useAuth();
   const [stats, setStats] = useState<any>(adminCache?.stats ?? null);
   const [buses, setBuses] = useState<any[]>(adminCache?.buses ?? []);
   const [drivers, setDrivers] = useState<any[]>(adminCache?.drivers ?? []);
+  const [allUsers, setAllUsers] = useState<any[]>(adminCache?.allUsers ?? []);
+  const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
+  const [userDialogOpen, setUserDialogOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<any | null>(null);
+  const [userName, setUserName] = useState('');
+  const [userEmail, setUserEmail] = useState('');
+  const [userPassword, setUserPassword] = useState('');
+  const [userRole, setUserRole] = useState<'driver' | 'student' | 'parent' | 'transport_head' | 'admin'>('driver');
+  const [userPhone, setUserPhone] = useState('');
+  const [userRouteId, setUserRouteId] = useState('none');
+  const [savingUser, setSavingUser] = useState(false);
   const [routes, setRoutes] = useState<any[]>(adminCache?.routes ?? []);
   const [stops, setStops] = useState<any[]>(adminCache?.stops ?? []);
   const [alerts, setAlerts] = useState<any[]>(adminCache?.alerts ?? []);
@@ -128,8 +141,8 @@ export default function AdminDashboard() {
   const [editStopLng, setEditStopLng] = useState('');
   const [editStopRadius, setEditStopRadius] = useState('100');
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'bus' | 'route' | 'stop';
-    id: number;
+    type: 'bus' | 'route' | 'stop' | 'user';
+    id: number | string;
     label: string;
   } | null>(null);
   const [confirmEditAction, setConfirmEditAction] = useState<{
@@ -148,10 +161,11 @@ export default function AdminDashboard() {
 
   const fetchAll = useCallback(async () => {
     if (!user) return;
-    const [statsData, busesData, driversData, routeData, alertsData, attData] = await Promise.all([
+    const [statsData, busesData, driversData, usersData, routeData, alertsData, attData] = await Promise.all([
       fetchAdminStats(),
       fetchBuses(),
       fetchDrivers(),
+      fetchAllUsers(),
       fetchRoutesAndStops(),
       fetchAlerts(),
       fetchAttendance(user),
@@ -160,6 +174,7 @@ export default function AdminDashboard() {
       stats: statsData,
       buses: busesData,
       drivers: driversData,
+      allUsers: usersData,
       routes: routeData.routes || [],
       stops: routeData.stops || [],
       alerts: alertsData,
@@ -168,6 +183,7 @@ export default function AdminDashboard() {
     setStats(statsData);
     setBuses(busesData);
     setDrivers(driversData);
+    setAllUsers(usersData);
     setRoutes(routeData.routes || []);
     setStops(routeData.stops || []);
     setAlerts(alertsData);
@@ -614,13 +630,89 @@ export default function AdminDashboard() {
     }
   };
 
+  const openAddUser = () => {
+    setEditingUser(null);
+    setUserName('');
+    setUserEmail('');
+    setUserPassword('');
+    setUserRole('driver');
+    setUserPhone('');
+    setUserRouteId('none');
+    setUserDialogOpen(true);
+  };
+
+  const openEditUser = (u: any) => {
+    setEditingUser(u);
+    setUserName(u.name || '');
+    setUserEmail(u.email || '');
+    setUserPassword('');
+    setUserRole(u.role || 'student');
+    setUserPhone(u.phone || '');
+    setUserRouteId(u.route_id ? String(u.route_id) : 'none');
+    setUserDialogOpen(true);
+  };
+
+  const executeSaveUser = async () => {
+    setSavingUser(true);
+    try {
+      if (editingUser) {
+        await adminUpdateUserProfile(editingUser.id, {
+          name: userName.trim(),
+          role: userRole,
+          phone: userPhone.trim() || null,
+          route_id: userRouteId === 'none' ? null : Number(userRouteId),
+        });
+        toast.success('User updated!');
+      } else {
+        await adminCreateUser({
+          name: userName.trim(),
+          email: userEmail.trim(),
+          password: userPassword,
+          role: userRole,
+          phone: userPhone.trim() || undefined,
+          route_id: userRouteId === 'none' ? null : Number(userRouteId),
+        });
+        toast.success('User account created!');
+      }
+      setUserDialogOpen(false);
+      await fetchAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save user');
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userName.trim()) return;
+    if (editingUser) {
+      setConfirmEditAction({
+        title: `Save changes to ${userName.trim()}?`,
+        description: 'This will update the user profile, role, phone, and route.',
+        onConfirm: executeSaveUser,
+      });
+      return;
+    }
+    await executeSaveUser();
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     const { type, id } = deleteTarget;
     setDeleteTarget(null);
-    if (type === 'bus') await handleDeleteBus(id);
-    else if (type === 'route') await handleDeleteRoute(id);
-    else if (type === 'stop') await handleDeleteStop(id);
+    if (type === 'bus') await handleDeleteBus(Number(id));
+    else if (type === 'route') await handleDeleteRoute(Number(id));
+    else if (type === 'stop') await handleDeleteStop(Number(id));
+    else if (type === 'user') {
+      try {
+        await adminDeleteUser(String(id));
+        await fetchAll();
+        toast.success('User deleted');
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to delete user');
+      }
+    }
   };
 
   if (authLoading || !user || loading) {
@@ -1199,6 +1291,97 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {/* Users & Drivers Tab */}
+      {tab === 'users' && (
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Users &amp; Drivers ({allUsers.length})</h2>
+              <p className="text-xs text-slate-500">Create and manage drivers, students, parents, and staff accounts</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {['all', 'driver', 'student', 'parent', 'admin'].map(roleKey => (
+                <button
+                  key={roleKey}
+                  type="button"
+                  onClick={() => setUserRoleFilter(roleKey)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize cursor-pointer ${
+                    userRoleFilter === roleKey
+                      ? 'bg-[#0D3833] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {roleKey}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={openAddUser}
+                className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add User
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200/80 bg-slate-50/70 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  <th className="px-6 py-3">Name</th>
+                  <th className="px-6 py-3">Email</th>
+                  <th className="px-6 py-3">Role</th>
+                  <th className="px-6 py-3">Phone</th>
+                  <th className="px-6 py-3">Route</th>
+                  <th className="px-6 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {allUsers
+                  .filter(u => userRoleFilter === 'all' || u.role === userRoleFilter)
+                  .map(u => {
+                    const rName = routes.find((r: any) => r.id === u.route_id)?.name;
+                    return (
+                      <tr key={u.id} className="hover:bg-slate-50/80">
+                        <td className="px-6 py-3.5 font-bold text-slate-900">{u.name}</td>
+                        <td className="px-6 py-3.5 text-slate-600 text-xs">{u.email || '—'}</td>
+                        <td className="px-6 py-3.5">
+                          <StatusBadge status="info" label={u.role.replace('_', ' ')} />
+                        </td>
+                        <td className="px-6 py-3.5 text-slate-600 text-xs">{u.phone || '—'}</td>
+                        <td className="px-6 py-3.5 text-slate-600 text-xs">{rName || '—'}</td>
+                        <td className="px-6 py-3.5 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditUser(u)}
+                              className="p-1.5 rounded-full text-slate-500 hover:text-[#0B1437] hover:bg-slate-100 cursor-pointer"
+                              title="Edit user"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {u.id !== user.id && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget({ type: 'user', id: u.id, label: `User "${u.name}"` })}
+                                className="p-1.5 rounded-full text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                title="Delete user"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Alerts Tab */}
       {tab === 'alerts' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-4">
@@ -1484,6 +1667,106 @@ export default function AdminDashboard() {
             </div>
             <button type="submit" className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer">
               Save Stop
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add / Edit User Radix Dialog */}
+      <Dialog open={userDialogOpen} onOpenChange={setUserDialogOpen}>
+        <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">{editingUser ? 'Edit User' : 'Add New User'}</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              {editingUser ? 'Update role, phone, or assigned route.' : 'Create a new Driver, Student, Parent, or Staff account.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveUser} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Full Name</label>
+              <input
+                type="text"
+                value={userName}
+                onChange={e => setUserName(e.target.value)}
+                placeholder="e.g. Ramesh Kumar"
+                required
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+              />
+            </div>
+            {!editingUser && (
+              <>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={userEmail}
+                    onChange={e => setUserEmail(e.target.value)}
+                    placeholder="driver@college.edu"
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Password</label>
+                  <input
+                    type="password"
+                    value={userPassword}
+                    onChange={e => setUserPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    minLength={6}
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                  />
+                </div>
+              </>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Role</label>
+                <Select value={userRole} onValueChange={(v) => setUserRole(v as any)}>
+                  <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-2xl bg-white border-slate-200">
+                    <SelectItem value="driver">Driver</SelectItem>
+                    <SelectItem value="student">Student</SelectItem>
+                    <SelectItem value="parent">Parent</SelectItem>
+                    <SelectItem value="transport_head">Transport Head</SelectItem>
+                    <SelectItem value="admin">Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Phone</label>
+                <input
+                  type="tel"
+                  value={userPhone}
+                  onChange={e => setUserPhone(e.target.value)}
+                  placeholder="+91-9000000000"
+                  className="w-full px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Assigned Route (optional)</label>
+              <Select value={userRouteId} onValueChange={setUserRouteId}>
+                <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="none">None</SelectItem>
+                  {routes.map((r: any) => (
+                    <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <button
+              type="submit"
+              disabled={savingUser}
+              className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer"
+            >
+              {savingUser ? 'Saving...' : editingUser ? 'Save Changes' : 'Create User'}
             </button>
           </form>
         </DialogContent>

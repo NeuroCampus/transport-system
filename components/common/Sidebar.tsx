@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Bus, Bell, Users, Navigation, QrCode,
-  User, LogOut, X, MapPin, Clock
+  User, LogOut, X, MapPin, Clock, UserCog
 } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -27,6 +27,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
       { path: '/admin?tab=overview', name: 'Overview', icon: LayoutDashboard },
       { path: '/admin?tab=fleet', name: 'Fleet & Buses', icon: Bus },
       { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
+      { path: '/admin?tab=users', name: 'Users & Drivers', icon: UserCog },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
       { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
       { path: '/profile', name: 'Account & Security', icon: User },
@@ -35,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
       { path: '/admin?tab=overview', name: 'Overview', icon: LayoutDashboard },
       { path: '/admin?tab=fleet', name: 'Fleet & Buses', icon: Bus },
       { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
+      { path: '/admin?tab=users', name: 'Users & Drivers', icon: UserCog },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
       { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
       { path: '/profile', name: 'Account & Security', icon: User },
