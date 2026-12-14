@@ -3,13 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/common/AppShell';
 import { StatCard } from '@/components/common/StatCard';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TripAttendanceModal, formatTripDuration } from '@/components/common/TripAttendanceModal';
 import BusMap from '@/components/bus-map';
 import { useMultiRealtime } from '@/hooks/use-realtime';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import {
   Bus, Users, MapPin, Bell, CheckCircle, XCircle,
-  Shield, BatteryLow, Clock, RefreshCw, Download, Navigation,
-  Plus, Trash2, ArrowUp, ArrowDown, Search, Pencil
+  Shield, BatteryLow, Clock, RefreshCw, Navigation,
+  Plus, Trash2, ArrowUp, ArrowDown, Search, Pencil, Eye
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -23,7 +24,7 @@ import {
 } from '@/components/ui/select';
 import {
   fetchAdminStats, fetchBuses, fetchRoutesAndStops, fetchDrivers,
-  fetchAlerts, fetchAttendance, markAlertRead as apiMarkAlertRead,
+  fetchAlerts, fetchTrips, markAlertRead as apiMarkAlertRead,
   createRoute, updateRoute, deleteRoute, createStop, updateStop, updateStopOrder, deleteStop,
   createBus, updateBus, deleteBus,
   fetchAllUsers, adminCreateUser, adminUpdateUserProfile, adminDeleteUser,
@@ -40,7 +41,7 @@ let adminCache: {
   routes: any[];
   stops: any[];
   alerts: any[];
-  attendance: any[];
+  allTrips: any[];
 } | null = null;
 
 const MOCK_CHART_DATA = [
@@ -63,7 +64,7 @@ const ALERT_ICON: Record<string, any> = {
   low_battery: BatteryLow, delay: Clock, geofence: MapPin, info: Bell,
 };
 
-type Tab = 'overview' | 'fleet' | 'routes' | 'users' | 'alerts' | 'attendance';
+type Tab = 'overview' | 'fleet' | 'routes' | 'users' | 'alerts' | 'trips';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
@@ -80,7 +81,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = (searchParams.get('tab') as Tab) || 'overview';
-  const tab: Tab = ['overview', 'fleet', 'routes', 'users', 'alerts', 'attendance'].includes(tabParam) ? tabParam : 'overview';
+  const tab: Tab = ['overview', 'fleet', 'routes', 'users', 'alerts', 'trips'].includes(tabParam) ? tabParam : 'overview';
 
   const { user, authLoading } = useAuth();
   const [stats, setStats] = useState<any>(adminCache?.stats ?? null);
@@ -100,7 +101,9 @@ export default function AdminDashboard() {
   const [routes, setRoutes] = useState<any[]>(adminCache?.routes ?? []);
   const [stops, setStops] = useState<any[]>(adminCache?.stops ?? []);
   const [alerts, setAlerts] = useState<any[]>(adminCache?.alerts ?? []);
-  const [attendance, setAttendance] = useState<any[]>(adminCache?.attendance ?? []);
+  const [allTrips, setAllTrips] = useState<any[]>(adminCache?.allTrips ?? []);
+  const [selectedDriverFilter, setSelectedDriverFilter] = useState<string>('all');
+  const [selectedTripForReport, setSelectedTripForReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(!adminCache);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -161,14 +164,14 @@ export default function AdminDashboard() {
 
   const fetchAll = useCallback(async () => {
     if (!user) return;
-    const [statsData, busesData, driversData, usersData, routeData, alertsData, attData] = await Promise.all([
+    const [statsData, busesData, driversData, usersData, routeData, alertsData, tripsData] = await Promise.all([
       fetchAdminStats(),
       fetchBuses(),
       fetchDrivers(),
       fetchAllUsers(),
       fetchRoutesAndStops(),
       fetchAlerts(),
-      fetchAttendance(user),
+      fetchTrips(user, 'all', 100),
     ]);
     adminCache = {
       stats: statsData,
@@ -178,7 +181,7 @@ export default function AdminDashboard() {
       routes: routeData.routes || [],
       stops: routeData.stops || [],
       alerts: alertsData,
-      attendance: attData,
+      allTrips: tripsData,
     };
     setStats(statsData);
     setBuses(busesData);
@@ -187,7 +190,7 @@ export default function AdminDashboard() {
     setRoutes(routeData.routes || []);
     setStops(routeData.stops || []);
     setAlerts(alertsData);
-    setAttendance(attData);
+    setAllTrips(tripsData);
     if (!selectedRouteId && routeData.routes?.length > 0) {
       setSelectedRouteId(String(routeData.routes[0].id));
     }
@@ -211,21 +214,6 @@ export default function AdminDashboard() {
     await apiMarkAlertRead(id);
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, is_read: true } : a));
     if (stats) setStats((prev: any) => prev ? { ...prev, unreadAlerts: Math.max(0, prev.unreadAlerts - 1) } : prev);
-  };
-
-  const exportAttendanceCsv = () => {
-    const header = ['Student', 'Bus', 'Route', 'Stop', 'Boarding Time'];
-    const rows = attendance.map((r: any) => [
-      r.student_name ?? '', r.bus_number ?? '', r.route_name ?? '', r.stop_name ?? '', r.boarding_time ?? '',
-    ]);
-    const csv = [header, ...rows].map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `attendance-${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleRefresh = async () => {
@@ -1440,45 +1428,73 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Attendance Tab */}
-      {tab === 'attendance' && (
+      {/* Trip History Tab (Driver Filter + Per-Trip Attendance Report) */}
+      {tab === 'trips' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
+          <div className="px-6 py-4 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-bold text-slate-900">All Boarding Records ({attendance.length})</h2>
-              <p className="text-xs text-slate-500">Last 100 QR and manual student check-ins</p>
+              <h2 className="text-base font-bold text-slate-900">
+                Trip History ({allTrips.filter(t => selectedDriverFilter === 'all' || t.driver_id === selectedDriverFilter).length})
+              </h2>
+              <p className="text-xs text-slate-500">Filter by driver and inspect full Checked In, Checked Out, and Absent reports</p>
             </div>
-            <button
-              type="button"
-              onClick={exportAttendanceCsv}
-              className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export CSV
-            </button>
+            <div className="flex items-center gap-2">
+              <Select value={selectedDriverFilter} onValueChange={setSelectedDriverFilter}>
+                <SelectTrigger className="w-56 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                  <SelectValue placeholder="All Drivers" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="all">All Drivers</SelectItem>
+                  {drivers.map((d: any) => (
+                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200/80 bg-slate-50/70 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  {['Student', 'Bus', 'Route', 'Stop', 'Time'].map(h => (
-                    <th key={h} className="px-6 py-3">{h}</th>
-                  ))}
+                  <th className="px-5 py-3">Trip</th>
+                  <th className="px-5 py-3">Driver</th>
+                  <th className="px-5 py-3">Bus</th>
+                  <th className="px-5 py-3">Route</th>
+                  <th className="px-5 py-3">Started</th>
+                  <th className="px-5 py-3">Ended</th>
+                  <th className="px-5 py-3">Duration</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Attendance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {attendance.map((r: any) => (
-                  <tr key={r.id} className="hover:bg-slate-50/80">
-                    <td className="px-6 py-3.5 font-semibold text-slate-900">{r.student_name || '—'}</td>
-                    <td className="px-6 py-3.5 text-slate-600">{r.bus_number || '—'}</td>
-                    <td className="px-6 py-3.5 text-slate-600">{r.route_name || '—'}</td>
-                    <td className="px-6 py-3.5 text-slate-600">{r.stop_name || 'QR Scan'}</td>
-                    <td className="px-6 py-3.5 text-slate-500 text-xs">{formatDateTime12(r.boarding_time)}</td>
-                  </tr>
-                ))}
-                {attendance.length === 0 && (
+                {allTrips
+                  .filter(t => selectedDriverFilter === 'all' || t.driver_id === selectedDriverFilter)
+                  .map((t: any) => (
+                    <tr key={t.id} className="hover:bg-slate-50/80">
+                      <td className="px-5 py-3.5 font-bold text-slate-900">#{t.id}</td>
+                      <td className="px-5 py-3.5 font-medium text-slate-800">{t.driver_name || '—'}</td>
+                      <td className="px-5 py-3.5 text-slate-700 font-medium">{t.bus_number || '—'}</td>
+                      <td className="px-5 py-3.5 text-slate-600">{t.route_name || '—'}</td>
+                      <td className="px-5 py-3.5 text-slate-500 text-xs">{formatDateTime12(t.start_time)}</td>
+                      <td className="px-5 py-3.5 text-slate-500 text-xs">{t.end_time ? formatDateTime12(t.end_time) : 'In progress'}</td>
+                      <td className="px-5 py-3.5 text-slate-700 font-semibold text-xs">{formatTripDuration(t.start_time, t.end_time)}</td>
+                      <td className="px-5 py-3.5"><StatusBadge status={t.status || 'completed'} /></td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTripForReport(t)}
+                          className="inline-flex items-center gap-1.5 bg-[#0B1437] text-white hover:bg-[#111f54] rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          View Report
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                {allTrips.filter(t => selectedDriverFilter === 'all' || t.driver_id === selectedDriverFilter).length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-6 py-10 text-center text-slate-400">No attendance records yet.</td>
+                    <td colSpan={9} className="px-6 py-10 text-center text-slate-400 text-sm">No trips found for this driver.</td>
                   </tr>
                 )}
               </tbody>
@@ -1486,6 +1502,8 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      <TripAttendanceModal trip={selectedTripForReport} onClose={() => setSelectedTripForReport(null)} />
 
       {/* Create / Edit Route Radix Dialog */}
       <Dialog open={routeDialogOpen} onOpenChange={setRouteDialogOpen}>

@@ -29,7 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
       { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
       { path: '/admin?tab=users', name: 'Users & Drivers', icon: UserCog },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
-      { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
+      { path: '/admin?tab=trips', name: 'Trip History', icon: Clock },
       { path: '/profile', name: 'Account & Security', icon: User },
     ],
     transport_head: [
@@ -38,7 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
       { path: '/admin?tab=routes', name: 'Routes & Stops', icon: MapPin },
       { path: '/admin?tab=users', name: 'Users & Drivers', icon: UserCog },
       { path: '/admin?tab=alerts', name: 'Alerts & SOS', icon: Bell, badge: unreadAlerts },
-      { path: '/admin?tab=attendance', name: 'Attendance', icon: Users },
+      { path: '/admin?tab=trips', name: 'Trip History', icon: Clock },
       { path: '/profile', name: 'Account & Security', icon: User },
     ],
     driver: [
