@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bus, Mail, ArrowLeft, CheckCircle, Send } from 'lucide-react';
 import { sendPasswordReset } from '@/src/lib/api';
+import { validateEmail } from '@/lib/utils';
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
@@ -12,10 +13,15 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const emailErr = validateEmail(email);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      await sendPasswordReset(email);
+      await sendPasswordReset(email.trim());
       setSuccess(true);
     } catch (err: any) {
       setError(err?.message || 'Something went wrong. Please try again.');

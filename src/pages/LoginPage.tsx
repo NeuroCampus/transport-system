@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Shield, Bus, MapPin, QrCode, ShieldAlert } from 'lucide-react';
 import { signInWithEmail } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { validateEmail } from '@/lib/utils';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@college.edu', password: 'admin123' },
@@ -32,10 +33,19 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const emailErr = validateEmail(email);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+    if (!password || password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const loggedIn = await signInWithEmail(email, password);
+      const loggedIn = await signInWithEmail(email.trim(), password);
       setUser(loggedIn);
       navigate(routeForRole(loggedIn.role));
     } catch (err: any) {

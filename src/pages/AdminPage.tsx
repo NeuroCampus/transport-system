@@ -31,7 +31,13 @@ import {
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
-import { formatDateTime12 } from '@/lib/utils';
+import {
+  formatDateTime12,
+  validateEmail,
+  validateAndFormatPhone,
+  validateStopInputs,
+  validateBusInputs,
+} from '@/lib/utils';
 
 let adminCache: {
   stats: any;
@@ -307,7 +313,11 @@ export default function AdminDashboard() {
 
   const handleSaveBus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!busNumber.trim()) return;
+    const busErr = validateBusInputs(busNumber, busCapacity);
+    if (busErr) {
+      toast.error(busErr);
+      return;
+    }
     if (editingBus) {
       setConfirmEditAction({
         title: `Save changes to Bus ${busNumber.trim()}?`,
@@ -370,7 +380,10 @@ export default function AdminDashboard() {
 
   const handleCreateRoute = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRouteName.trim()) return;
+    if (newRouteName.trim().length < 2) {
+      toast.error('Route name must be at least 2 characters.');
+      return;
+    }
     if (editingRouteId) {
       setConfirmEditAction({
         title: `Save changes to ${newRouteName.trim()}?`,
@@ -393,12 +406,13 @@ export default function AdminDashboard() {
   const handleSaveEditStop = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editStopDialog) return;
-    const latNum = parseFloat(editStopLat);
-    const lngNum = parseFloat(editStopLng);
-    if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
-      toast.error('Invalid coordinates: Latitude must be -90 to 90, Longitude -180 to 180.');
+    const stopErr = validateStopInputs(editStopName, editStopLat, editStopLng, editStopRadius);
+    if (stopErr) {
+      toast.error(stopErr);
       return;
     }
+    const latNum = parseFloat(editStopLat);
+    const lngNum = parseFloat(editStopLng);
     setConfirmEditAction({
       title: `Save changes to Stop "${editStopName.trim()}"?`,
       description: 'This will update the stop name, coordinates, and geofence radius.',
@@ -594,13 +608,17 @@ export default function AdminDashboard() {
 
   const handleAddStop = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedRouteId || !stopName.trim() || !stopLat || !stopLng) return;
-    const latNum = parseFloat(stopLat);
-    const lngNum = parseFloat(stopLng);
-    if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
-      toast.error('Invalid coordinates: Latitude must be -90 to 90 and Longitude -180 to 180 (e.g. 13.0003, 77.3310).');
+    if (!selectedRouteId) {
+      toast.error('Please choose a route first.');
       return;
     }
+    const stopErr = validateStopInputs(stopName, stopLat, stopLng, stopRadius);
+    if (stopErr) {
+      toast.error(stopErr);
+      return;
+    }
+    const latNum = parseFloat(stopLat);
+    const lngNum = parseFloat(stopLng);
     try {
       const nextOrder = routeStops.length > 0 ? Math.max(...routeStops.map(s => s.stop_order ?? 0)) + 1 : 1;
       await createStop({
@@ -691,7 +709,7 @@ export default function AdminDashboard() {
     setUserDialogOpen(true);
   };
 
-  const executeSaveUser = async () => {
+  const executeSaveUser = async (normalizedPhone: string | null) => {
     setSavingUser(true);
     try {
       const normalizedParentEmail =
@@ -700,7 +718,7 @@ export default function AdminDashboard() {
         await adminUpdateUserProfile(editingUser.id, {
           name: userName.trim(),
           role: userRole,
-          phone: userPhone.trim() || null,
+          phone: normalizedPhone,
           parent_email: normalizedParentEmail,
           route_id: userRouteId === 'none' ? null : Number(userRouteId),
         });
@@ -711,7 +729,7 @@ export default function AdminDashboard() {
           email: userEmail.trim(),
           password: userPassword,
           role: userRole,
-          phone: userPhone.trim() || undefined,
+          phone: normalizedPhone ?? undefined,
           parent_email: normalizedParentEmail,
           route_id: userRouteId === 'none' ? null : Number(userRouteId),
         });
@@ -728,16 +746,47 @@ export default function AdminDashboard() {
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userName.trim()) return;
+    if (userName.trim().length < 2) {
+      toast.error('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!editingUser) {
+      const emailErr = validateEmail(userEmail);
+      if (emailErr) {
+        toast.error(emailErr);
+        return;
+      }
+      if (userPassword.length < 6) {
+        toast.error('Password must be at least 6 characters.');
+        return;
+      }
+    }
+    const phoneCheck = validateAndFormatPhone(userPhone);
+    if (!phoneCheck.valid) {
+      toast.error(phoneCheck.error || 'Invalid phone number.');
+      return;
+    }
+    if (userRole === 'student' && userParentEmail.trim()) {
+      const parentErr = validateEmail(userParentEmail);
+      if (parentErr) {
+        toast.error(`Parent email: ${parentErr}`);
+        return;
+      }
+      const loginEmail = (editingUser ? editingUser.email : userEmail).trim().toLowerCase();
+      if (loginEmail && userParentEmail.trim().toLowerCase() === loginEmail) {
+        toast.error('Parent email cannot be the same as the student login email.');
+        return;
+      }
+    }
     if (editingUser) {
       setConfirmEditAction({
         title: `Save changes to ${userName.trim()}?`,
         description: 'This will update the user profile, role, phone, and route.',
-        onConfirm: executeSaveUser,
+        onConfirm: () => executeSaveUser(phoneCheck.formatted),
       });
       return;
     }
-    await executeSaveUser();
+    await executeSaveUser(phoneCheck.formatted);
   };
 
   const confirmDelete = async () => {

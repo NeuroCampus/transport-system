@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { supabase } from '@/lib/supabase/client';
 import { toast } from 'sonner';
+import { validateEmail, validateAndFormatPhone } from '@/lib/utils';
 
 export default function ProfilePage() {
   const navigate = useNavigate();
@@ -56,15 +57,30 @@ export default function ProfilePage() {
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || user.isParentReadOnly) return;
+    if (name.trim().length < 2) {
+      toast.error('Full name must be at least 2 characters.');
+      return;
+    }
+    const phoneCheck = validateAndFormatPhone(phone);
+    if (!phoneCheck.valid) {
+      toast.error(phoneCheck.error || 'Invalid phone number.');
+      return;
+    }
+    const normalizedPhone = phoneCheck.formatted ?? '';
     setConfirmAction({
       title: 'Save Profile Changes?',
       description: 'Update your display name and phone number.',
       onConfirm: async () => {
         setProfileSaving(true);
         try {
-          await updateProfileInfo(user.id, { name, phone, route_id: user.route_id });
-          setUser(prev => prev ? { ...prev, name, phone } : prev);
+          await updateProfileInfo(user.id, {
+            name: name.trim(),
+            phone: normalizedPhone,
+            route_id: user.route_id,
+          });
+          setPhone(normalizedPhone);
+          setUser(prev => prev ? { ...prev, name: name.trim(), phone: normalizedPhone } : prev);
           toast.success('Profile updated successfully!');
         } catch (err: any) {
           toast.error(err?.message || 'Update failed');
@@ -100,13 +116,23 @@ export default function ProfilePage() {
 
   const saveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || user.isParentReadOnly) return;
+    const emailErr = validateEmail(newEmail);
+    if (emailErr) {
+      toast.error(emailErr);
+      return;
+    }
+    if (newEmail.trim().toLowerCase() === user.email.toLowerCase()) {
+      toast.error('New email must be different from your current email.');
+      return;
+    }
     setConfirmAction({
       title: 'Update Email Address?',
-      description: `A confirmation link will be sent to ${newEmail}.`,
+      description: `A confirmation link will be sent to ${newEmail.trim()}.`,
       onConfirm: async () => {
         setEmailSaving(true);
         try {
-          await updateCredentials({ email: newEmail });
+          await updateCredentials({ email: newEmail.trim() });
           toast.success('Confirmation email sent! Check your inbox.');
           setNewEmail('');
         } catch (err: any) {
@@ -165,11 +191,20 @@ export default function ProfilePage() {
   const linkParent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || user.isParentReadOnly) return;
+    const emailErr = validateEmail(parentEmail);
+    if (emailErr) {
+      toast.error(emailErr);
+      return;
+    }
     const trimmed = parentEmail.trim().toLowerCase();
-    if (!trimmed) return;
+    if (trimmed === user.email.toLowerCase()) {
+      toast.error('Parent email cannot be the same as your student login email.');
+      return;
+    }
     setParentSaving(true);
     try {
       const saved = await updateStudentParentEmail(user.id, trimmed);
+      setParentEmail(saved || '');
       setUser(prev => prev ? { ...prev, parent_email: saved } : prev);
       toast.success('Parent email linked! They can now log in with read-only access.');
     } catch (err: any) {
