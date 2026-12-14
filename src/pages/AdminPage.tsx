@@ -114,6 +114,7 @@ export default function AdminDashboard() {
   const [busRouteId, setBusRouteId] = useState<string>('none');
   const [busStatus, setBusStatus] = useState<'active' | 'inactive' | 'maintenance'>('active');
   const [savingBus, setSavingBus] = useState(false);
+  const [editFleetMode, setEditFleetMode] = useState(false);
 
   // Edit Route / Edit Stop Dialog state
   const [editingRouteId, setEditingRouteId] = useState<number | null>(null);
@@ -756,19 +757,35 @@ export default function AdminDashboard() {
       {/* Fleet Tab */}
       {tab === 'fleet' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4">
+          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4 flex-wrap">
             <div>
               <h2 className="text-base font-bold text-slate-900">Fleet Directory ({buses.length})</h2>
-              <p className="text-xs text-slate-500">Assign drivers &amp; routes directly or edit bus details</p>
+              <p className="text-xs text-slate-500">
+                {editFleetMode ? 'Editing enabled — change driver, route, or status below' : 'Click Edit to assign drivers, routes, or modify buses'}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={openAddBus}
-              className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Bus
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setEditFleetMode(v => !v)}
+                className={`font-bold rounded-full px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer transition-all ${
+                  editFleetMode
+                    ? 'bg-emerald-400 text-teal-950 hover:bg-emerald-300'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {editFleetMode ? <CheckCircle className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                {editFleetMode ? 'Done Editing' : 'Edit'}
+              </button>
+              <button
+                type="button"
+                onClick={openAddBus}
+                className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Bus
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -780,7 +797,7 @@ export default function AdminDashboard() {
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3">Tracking</th>
                   <th className="px-5 py-3">Last Seen</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
+                  {editFleetMode && <th className="px-5 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -791,80 +808,104 @@ export default function AdminDashboard() {
                       <div className="text-[11px] text-slate-400">{b.model || 'Standard Bus'} · {b.capacity ?? 45} seats</div>
                     </td>
                     <td className="px-5 py-3.5">
-                      <Select
-                        value={b.driver_id || 'none'}
-                        onValueChange={(val) =>
-                          handleInlineBusUpdate(b.id, { driver_id: val === 'none' ? null : val }, 'Driver updated!')
-                        }
-                      >
-                        <SelectTrigger className="w-44 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
-                          <SelectValue placeholder="Unassigned" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-2xl bg-white border-slate-200">
-                          <SelectItem value="none">Unassigned</SelectItem>
-                          {drivers.map((d: any) => (
-                            <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      {editFleetMode ? (
+                        <Select
+                          value={b.driver_id || 'none'}
+                          onValueChange={(val) =>
+                            handleInlineBusUpdate(b.id, { driver_id: val === 'none' ? null : val }, 'Driver updated!')
+                          }
+                        >
+                          <SelectTrigger className="w-44 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                            <SelectValue placeholder="Unassigned" />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-2xl bg-white border-slate-200">
+                            <SelectItem value="none">Unassigned</SelectItem>
+                            {drivers.map((d: any) => (
+                              <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : b.driver_name ? (
+                        <span className="text-slate-700 font-medium">{b.driver_name}</span>
+                      ) : (
+                        <StatusBadge status="unassigned" />
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
-                      <Select
-                        value={b.route_id ? String(b.route_id) : 'none'}
-                        onValueChange={(val) =>
-                          handleInlineBusUpdate(b.id, { route_id: val === 'none' ? null : Number(val) }, 'Route assigned!')
-                        }
-                      >
-                        <SelectTrigger className="w-48 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
-                          <SelectValue placeholder="Unassigned" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-2xl bg-white border-slate-200">
-                          <SelectItem value="none">Unassigned</SelectItem>
-                          {routes.map((r: any) => (
-                            <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      {editFleetMode ? (
+                        <Select
+                          value={b.route_id ? String(b.route_id) : 'none'}
+                          onValueChange={(val) =>
+                            handleInlineBusUpdate(b.id, { route_id: val === 'none' ? null : Number(val) }, 'Route assigned!')
+                          }
+                        >
+                          <SelectTrigger className="w-48 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                            <SelectValue placeholder="Unassigned" />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-2xl bg-white border-slate-200">
+                            <SelectItem value="none">Unassigned</SelectItem>
+                            {routes.map((r: any) => (
+                              <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : b.route_name ? (
+                        <span className="text-slate-700 font-medium">{b.route_name}</span>
+                      ) : (
+                        <StatusBadge status="unassigned" />
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
-                      <Select
-                        value={b.status || 'active'}
-                        onValueChange={(val) =>
-                          handleInlineBusUpdate(b.id, { status: val as 'active' | 'inactive' | 'maintenance' }, 'Bus status updated!')
-                        }
-                      >
-                        <SelectTrigger className="w-32 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-2xl bg-white border-slate-200">
-                          <SelectItem value="active">Active</SelectItem>
-                          <SelectItem value="maintenance">Maintenance</SelectItem>
-                          <SelectItem value="inactive">Inactive</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      {editFleetMode ? (
+                        <Select
+                          value={b.status || 'active'}
+                          onValueChange={(val) =>
+                            handleInlineBusUpdate(b.id, { status: val as 'active' | 'inactive' | 'maintenance' }, 'Bus status updated!')
+                          }
+                        >
+                          <SelectTrigger className="w-32 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-2xl bg-white border-slate-200">
+                            <SelectItem value="active">
+                              <span className="inline-flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-500" />Active</span>
+                            </SelectItem>
+                            <SelectItem value="maintenance">
+                              <span className="inline-flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-amber-500" />Maintenance</span>
+                            </SelectItem>
+                            <SelectItem value="inactive">
+                              <span className="inline-flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-rose-500" />Inactive</span>
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <StatusBadge status={b.status || 'active'} />
+                      )}
                     </td>
-                    <td className="px-5 py-3.5"><StatusBadge status={b.tracking_status || 'inactive'} /></td>
+                    <td className="px-5 py-3.5"><StatusBadge status={b.tracking_status || 'offline'} /></td>
                     <td className="px-5 py-3.5 text-slate-500 text-xs">{timeAgo(b.last_seen)}</td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditBus(b)}
-                          className="p-1.5 rounded-full text-slate-500 hover:text-[#0B1437] hover:bg-slate-100 cursor-pointer"
-                          title="Edit bus"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBus(b.id)}
-                          className="p-1.5 rounded-full text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                          title="Delete bus"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {editFleetMode && (
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditBus(b)}
+                            className="p-1.5 rounded-full text-slate-500 hover:text-[#0B1437] hover:bg-slate-100 cursor-pointer"
+                            title="Edit bus"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBus(b.id)}
+                            className="p-1.5 rounded-full text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            title="Delete bus"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
