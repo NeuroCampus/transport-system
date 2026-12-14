@@ -57,6 +57,7 @@ interface BusMapProps {
   focusBusId?: number | null;
   height?: string;
   onMapClick?: (lat: number, lng: number) => void;
+  previewStop?: { lat: number; lng: number; name?: string } | null;
 }
 
 function makeBusIcon(isConnected: boolean, color: string): google.maps.Symbol {
@@ -82,12 +83,12 @@ function makeStopIcon(): google.maps.Symbol {
   };
 }
 
-export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick }: BusMapProps) {
+export default function BusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick, previewStop }: BusMapProps) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
   const hasValidKey = Boolean(apiKey && !apiKey.startsWith('your-'));
 
   if (!hasValidKey) {
-    return <LeafletBusMap buses={buses} stops={stops} focusBusId={focusBusId} height={height} onMapClick={onMapClick} />;
+    return <LeafletBusMap buses={buses} stops={stops} focusBusId={focusBusId} height={height} onMapClick={onMapClick} previewStop={previewStop} />;
   }
 
   return <GoogleBusMap apiKey={apiKey} buses={buses} stops={stops} focusBusId={focusBusId} height={height} onMapClick={onMapClick} />;
@@ -299,10 +300,11 @@ function buildSchoolBusIcon(bus: BusPosition, facingLeft = false): L.DivIcon {
 /**
  * Real interactive OpenStreetMap with OSRM road routing, smooth GPS glide, and live ETA.
  */
-function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick }: BusMapProps) {
+function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMapClick, previewStop }: BusMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const previewLayerRef = useRef<L.LayerGroup | null>(null);
   const busMarkersRef = useRef<Map<number, { marker: L.Marker; lat: number; lng: number; anim?: number }>>(new Map());
   const routeCacheRef = useRef<Map<string, [number, number][]>>(new Map());
   const hasFittedRef = useRef(false);
@@ -325,6 +327,7 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMap
     }).addTo(map);
 
     routeLayerRef.current = L.layerGroup().addTo(map);
+    previewLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => {
       onMapClickRef.current?.(e.latlng.lat, e.latlng.lng);
     });
@@ -336,9 +339,32 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMap
       map.remove();
       mapRef.current = null;
       routeLayerRef.current = null;
+      previewLayerRef.current = null;
       hasFittedRef.current = false;
     };
   }, []);
+
+  // Render preview pin & pan when admin picks/searches a stop
+  useEffect(() => {
+    const map = mapRef.current;
+    const previewLayer = previewLayerRef.current;
+    if (!map || !previewLayer) return;
+    previewLayer.clearLayers();
+    if (!previewStop) return;
+
+    L.circleMarker([previewStop.lat, previewStop.lng], {
+      radius: 9,
+      fillColor: '#10b981',
+      color: '#0B1437',
+      weight: 3,
+      fillOpacity: 0.9,
+    })
+      .bindPopup(`<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>${previewStop.name || 'Selected Stop'}</strong><br/><span style="color:#64748b;">Pending Stop Pin</span></div>`)
+      .addTo(previewLayer)
+      .openPopup();
+
+    map.setView([previewStop.lat, previewStop.lng], 15, { animate: true });
+  }, [previewStop]);
 
   // Draw road-snapped routes (OSRM) + stop markers
   useEffect(() => {
@@ -390,18 +416,20 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMap
         L.polyline(pts, { color, weight: 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer);
       }
 
-      // Stop pins
-      stops.forEach(stop => {
-        L.circleMarker([stop.lat, stop.lng], {
-          radius: 6,
-          fillColor: '#ffffff',
-          color: '#0B1437',
-          weight: 2.5,
-          fillOpacity: 1,
-        })
-          .bindPopup(`<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>${stop.name}</strong><br/><span style="color:#64748b;">Bus Stop</span></div>`)
-          .addTo(routeLayer);
-      });
+      // Stop pins (skip any invalid coordinates)
+      stops
+        .filter(s => Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180)
+        .forEach(stop => {
+          L.circleMarker([stop.lat, stop.lng], {
+            radius: 6,
+            fillColor: '#ffffff',
+            color: '#0B1437',
+            weight: 2.5,
+            fillOpacity: 1,
+          })
+            .bindPopup(`<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>${stop.name}</strong><br/><span style="color:#64748b;">Bus Stop</span></div>`)
+            .addTo(routeLayer);
+        });
     };
 
     drawRoutes();
@@ -488,9 +516,10 @@ function LeafletBusMap({ buses, stops = [], focusBusId, height = 'h-full', onMap
     }
 
     if (!hasFittedRef.current && (validBuses.length > 0 || stops.length > 0)) {
+      const validStops = stops.filter(s => Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180);
       const pts: [number, number][] = [
         ...validBuses.map(b => [b.current_lat!, b.current_lng!] as [number, number]),
-        ...stops.map(s => [s.lat, s.lng] as [number, number]),
+        ...validStops.map(s => [s.lat, s.lng] as [number, number]),
       ];
       if (pts.length === 1) {
         map.setView(pts[0], 15);

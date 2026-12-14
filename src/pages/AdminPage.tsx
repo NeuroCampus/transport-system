@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/common/AppShell';
 import { StatCard } from '@/components/common/StatCard';
@@ -91,8 +91,11 @@ export default function AdminDashboard() {
   const [stopLng, setStopLng] = useState('');
   const [stopRadius, setStopRadius] = useState('100');
   const [placeQuery, setPlaceQuery] = useState('');
+  const [placeSuggestions, setPlaceSuggestions] = useState<{ label: string; sublabel: string; lat: number; lng: number }[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [savingRoute, setSavingRoute] = useState(false);
+  const skipNextAutocompleteRef = useRef(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -204,17 +207,158 @@ export default function AdminDashboard() {
     }
   };
 
+  // Place autocomplete: Geoapify (when VITE_GEOAPIFY_API_KEY is set) -> Photon + Nominatim fallback
+  useEffect(() => {
+    if (skipNextAutocompleteRef.current) {
+      skipNextAutocompleteRef.current = false;
+      return;
+    }
+    const q = placeQuery.trim();
+    if (q.length < 2) {
+      setPlaceSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchingPlace(true);
+      let items: { label: string; sublabel: string; lat: number; lng: number }[] = [];
+      const geoapifyKey = import.meta.env.VITE_GEOAPIFY_API_KEY ?? '';
+
+      if (geoapifyKey && !geoapifyKey.startsWith('your-')) {
+        try {
+          const res = await fetch(
+            `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&filter=rect:74.0,11.5,78.6,18.6&bias=proximity:77.5946,12.9716&limit=8&apiKey=${encodeURIComponent(geoapifyKey)}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            items = (data?.features ?? []).map((f: any) => {
+              const p = f.properties || {};
+              return {
+                label: p.name || p.address_line1 || p.street || q,
+                sublabel: p.formatted || [p.address_line2, p.city, p.state, p.country].filter(Boolean).join(', '),
+                lat: p.lat ?? f.geometry?.coordinates?.[1],
+                lng: p.lon ?? f.geometry?.coordinates?.[0],
+              };
+            });
+          }
+        } catch {
+          /* fallback below */
+        }
+      }
+
+      if (items.length === 0 && !cancelled) {
+        const [photonRes, nomRes] = await Promise.allSettled([
+          fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lat=12.9716&lon=77.5946&bbox=74.0,11.5,78.6,18.6`),
+          fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=in&viewbox=74.0,18.6,78.6,11.5&bounded=0&q=${encodeURIComponent(q)}`),
+        ]);
+
+        const seen = new Set<string>();
+        const pushUnique = (item: { label: string; sublabel: string; lat: number; lng: number }) => {
+          const key = `${item.label.toLowerCase()}:${item.lat.toFixed(3)},${item.lng.toFixed(3)}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push(item);
+          }
+        };
+
+        if (photonRes.status === 'fulfilled' && photonRes.value.ok) {
+          const data = await photonRes.value.json();
+          for (const f of data?.features ?? []) {
+            const p = f.properties || {};
+            const [lng, lat] = f.geometry?.coordinates || [0, 0];
+            const label = p.name || p.street || p.city || q;
+            const sublabel = [p.street !== label ? p.street : null, p.city || p.town || p.village, p.state, p.country]
+              .filter(Boolean)
+              .join(', ');
+            pushUnique({ label, sublabel, lat, lng });
+          }
+        }
+
+        if (nomRes.status === 'fulfilled' && nomRes.value.ok) {
+          const results = await nomRes.value.json();
+          for (const r of results ?? []) {
+            const parts = String(r.display_name || '').split(',').map((s: string) => s.trim());
+            pushUnique({
+              label: parts[0] || q,
+              sublabel: parts.slice(1, 5).join(', '),
+              lat: Number(r.lat),
+              lng: Number(r.lon),
+            });
+          }
+        }
+      }
+
+      if (!cancelled) {
+        items.sort((a, b) => {
+          const aKa = /karnataka|bengaluru|bangalore/i.test(a.sublabel) ? 0 : 1;
+          const bKa = /karnataka|bengaluru|bangalore/i.test(b.sublabel) ? 0 : 1;
+          return aKa - bKa;
+        });
+        setPlaceSuggestions(items.slice(0, 8));
+        setShowSuggestions(true);
+        setSearchingPlace(false);
+      }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [placeQuery]);
+
+  const selectPlaceSuggestion = (item: { label: string; sublabel: string; lat: number; lng: number }) => {
+    skipNextAutocompleteRef.current = true;
+    setPlaceQuery(item.label);
+    setStopName(item.label);
+    setStopLat(item.lat.toFixed(6));
+    setStopLng(item.lng.toFixed(6));
+    setShowSuggestions(false);
+    toast.success(`Selected ${item.label}`);
+  };
+
   const handleSearchPlace = async () => {
     if (!placeQuery.trim()) return;
+    if (placeSuggestions.length > 0) {
+      selectPlaceSuggestion(placeSuggestions[0]);
+      return;
+    }
     setSearchingPlace(true);
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(placeQuery.trim())}`);
+      const geoapifyKey = import.meta.env.VITE_GEOAPIFY_API_KEY ?? '';
+      if (geoapifyKey && !geoapifyKey.startsWith('your-')) {
+        const res = await fetch(
+          `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(placeQuery.trim())}&filter=rect:74.0,11.5,78.6,18.6&bias=proximity:77.5946,12.9716&limit=5&apiKey=${encodeURIComponent(geoapifyKey)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const items = (data?.features ?? []).map((f: any) => {
+            const p = f.properties || {};
+            return {
+              label: p.name || p.address_line1 || p.street || placeQuery.trim(),
+              sublabel: p.formatted || [p.address_line2, p.city, p.state, p.country].filter(Boolean).join(', '),
+              lat: p.lat ?? f.geometry?.coordinates?.[1],
+              lng: p.lon ?? f.geometry?.coordinates?.[0],
+            };
+          });
+          if (items.length > 0) {
+            setPlaceSuggestions(items);
+            setShowSuggestions(true);
+            return;
+          }
+        }
+      }
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=74.0,18.6,78.6,11.5&bounded=1&q=${encodeURIComponent(placeQuery.trim())}`
+      );
       const results = await res.json();
-      if (results?.[0]) {
-        setStopLat(Number(results[0].lat).toFixed(6));
-        setStopLng(Number(results[0].lon).toFixed(6));
-        if (!stopName) setStopName(placeQuery.trim());
-        toast.success('Location coordinates found!');
+      if (results?.length > 0) {
+        const items = results.map((r: any) => {
+          const parts = String(r.display_name || '').split(',').map((s: string) => s.trim());
+          return {
+            label: parts[0] || placeQuery.trim(),
+            sublabel: parts.slice(1, 4).join(', '),
+            lat: Number(r.lat),
+            lng: Number(r.lon),
+          };
+        });
+        setPlaceSuggestions(items);
+        setShowSuggestions(true);
       } else {
         toast.error('Place not found. Try clicking directly on the map.');
       }
@@ -228,13 +372,19 @@ export default function AdminDashboard() {
   const handleAddStop = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRouteId || !stopName.trim() || !stopLat || !stopLng) return;
+    const latNum = parseFloat(stopLat);
+    const lngNum = parseFloat(stopLng);
+    if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
+      toast.error('Invalid coordinates: Latitude must be -90 to 90 and Longitude -180 to 180 (e.g. 13.0003, 77.3310).');
+      return;
+    }
     try {
       const nextOrder = routeStops.length > 0 ? Math.max(...routeStops.map(s => s.stop_order ?? 0)) + 1 : 1;
       await createStop({
         route_id: Number(selectedRouteId),
         name: stopName.trim(),
-        lat: parseFloat(stopLat),
-        lng: parseFloat(stopLng),
+        lat: latNum,
+        lng: lngNum,
         stop_order: nextOrder,
         radius: parseInt(stopRadius, 10) || 100,
       });
@@ -560,6 +710,7 @@ export default function AdminDashboard() {
                 buses={[]}
                 stops={routeStops}
                 height="h-80"
+                previewStop={stopLat && stopLng ? { lat: parseFloat(stopLat), lng: parseFloat(stopLng), name: stopName || placeQuery } : null}
                 onMapClick={(lat, lng) => {
                   setStopLat(lat.toFixed(6));
                   setStopLng(lng.toFixed(6));
@@ -572,23 +723,52 @@ export default function AdminDashboard() {
             <div className="lg:col-span-5 space-y-6">
               <form onSubmit={handleAddStop} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900">Add Stop to Route</h3>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={placeQuery}
-                    onChange={e => setPlaceQuery(e.target.value)}
-                    placeholder="Search place (e.g. Majestic Bus Stand)"
-                    className="flex-1 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B1437]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSearchPlace}
-                    disabled={searchingPlace}
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    {searchingPlace ? '...' : 'Find'}
-                  </button>
+                <div className="relative">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={placeQuery}
+                      onChange={e => { setPlaceQuery(e.target.value); setShowSuggestions(true); }}
+                      onFocus={() => { if (placeSuggestions.length > 0) setShowSuggestions(true); }}
+                      placeholder="Search place (e.g. Majestic Bus Stand)"
+                      className="flex-1 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B1437]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSearchPlace}
+                      disabled={searchingPlace}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      {searchingPlace ? '...' : 'Find'}
+                    </button>
+                  </div>
+                  {showSuggestions && placeQuery.trim().length >= 2 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden max-h-56 overflow-y-auto">
+                      {searchingPlace && placeSuggestions.length === 0 && (
+                        <div className="px-3.5 py-3 text-xs text-slate-500">Searching places in Karnataka…</div>
+                      )}
+                      {!searchingPlace && placeSuggestions.length === 0 && (
+                        <div className="px-3.5 py-3 text-xs text-slate-400">No places found. Try another name or click on the map.</div>
+                      )}
+                      {placeSuggestions.map((item, idx) => (
+                        <button
+                          key={`${item.lat}-${item.lng}-${idx}`}
+                          type="button"
+                          onClick={() => selectPlaceSuggestion(item)}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 border-b border-slate-100 last:border-b-0 flex items-start gap-2.5 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#0B1437] mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">{item.label}</div>
+                            {item.sublabel && (
+                              <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <input
                   type="text"
