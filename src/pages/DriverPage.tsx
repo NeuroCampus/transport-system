@@ -4,17 +4,17 @@ import { AppShell } from '@/components/common/AppShell';
 import { StatCard } from '@/components/common/StatCard';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import BusMap from '@/components/bus-map';
-import { useRealtime } from '@/hooks/use-realtime';
+import { useMultiRealtime } from '@/hooks/use-realtime';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Play, Square, Navigation, Battery, Shield, Users, Clock,
-  CheckCircle, QrCode, Radio, ExternalLink, MapPin
+  CheckCircle, QrCode, Radio, ExternalLink, MapPin, Bus
 } from 'lucide-react';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import {
-  fetchTrips, fetchRoutesAndStops, postDriverLocation,
+  fetchTrips, fetchRoutesAndStops, fetchBuses, postDriverLocation,
   generateQrCode, fetchAttendance, startDriverTrip, endDriverTrip, triggerSosAlert,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
@@ -31,6 +31,7 @@ export default function DriverDashboard() {
   const [tripDuration, setTripDuration] = useState(0);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [stops, setStops] = useState<any[]>([]);
+  const [assignedBus, setAssignedBus] = useState<any | null>(null);
   const [direction, setDirection] = useState<'pickup' | 'drop'>('pickup');
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -79,7 +80,18 @@ export default function DriverDashboard() {
     };
   }, []);
 
-  useEffect(() => {
+  const loadBusAndStops = useCallback(() => {
+    if (!user) return;
+    Promise.all([fetchRoutesAndStops(), fetchBuses()]).then(([routeData, busesData]) => {
+      const myBus = busesData.find((b: any) => b.driver_id === user.id) ?? null;
+      setAssignedBus(myBus);
+      const assignedRouteId = myBus?.route_id ?? user.route_id;
+      const allStops = routeData.stops || [];
+      setStops(assignedRouteId ? allStops.filter((s: any) => s.route_id === assignedRouteId) : allStops);
+    });
+  }, [user]);
+
+  const loadTrips = useCallback(() => {
     if (!user) return;
     fetchTrips(user, 'active').then(trips => {
       const myTrip = trips.find((t: any) => t.driver_id === user.id && t.status === 'active');
@@ -96,8 +108,13 @@ export default function DriverDashboard() {
       }
       setLoading(false);
     });
-    fetchRoutesAndStops().then(d => setStops(d.stops || []));
   }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadTrips();
+    loadBusAndStops();
+  }, [user, loadTrips, loadBusAndStops]);
 
   // Real device GPS tracking + real elapsed duration from tripStartTime
   useEffect(() => {
@@ -190,12 +207,15 @@ export default function DriverDashboard() {
     return () => clearInterval(i);
   }, [tripId, loadAttendance]);
 
-  useRealtime({
-    table: 'attendance',
-    event: 'INSERT',
-    enabled: !!tripId,
-    onData: loadAttendance,
-  });
+  useMultiRealtime(
+    [{ table: 'attendance', event: 'INSERT' }, { table: 'buses' }, { table: 'trips' }],
+    (table) => {
+      if (table === 'attendance' && tripId) loadAttendance();
+      if (table === 'buses') loadBusAndStops();
+      if (table === 'trips') loadTrips();
+    },
+    !!user
+  );
 
   const startTrip = async () => {
     if (!user) return;
@@ -208,6 +228,7 @@ export default function DriverDashboard() {
       setTripDuration(0);
       setSpeed(0);
       lastSentRef.current = 0;
+      loadTrips();
       showMsg('Trip started! Live GPS tracking active.');
     } catch (err: any) {
       showMsg(err?.message || 'Failed to start trip', 'error');
@@ -227,6 +248,7 @@ export default function DriverDashboard() {
       setSpeed(0);
       setTripDuration(0);
       if (tripTimer.current) clearInterval(tripTimer.current);
+      loadTrips();
       showMsg('Trip ended successfully.');
     } catch {
       showMsg('Failed to end trip', 'error');
@@ -259,6 +281,8 @@ export default function DriverDashboard() {
     const sec = s % 60;
     return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}` : `${m}:${sec.toString().padStart(2, '0')}`;
   };
+
+  const busUnavailable = !assignedBus || (assignedBus.status && assignedBus.status !== 'active');
 
   const orderedStops = [...stops].sort((a, b) =>
     direction === 'pickup'
@@ -298,9 +322,10 @@ export default function DriverDashboard() {
             Hi, {user.name}!
           </h1>
           <p className="text-sm text-slate-300 mt-1">
-            {tripActive
-              ? `Active Trip #${tripId} · ${currentPos ? 'Live device GPS connected' : 'Waiting for GPS fix…'}`
-              : 'Ready to start your scheduled campus route'}
+            {assignedBus
+              ? `Assigned Bus: ${assignedBus.number} · ${assignedBus.route_name || 'No route assigned'}`
+              : 'No bus assigned yet'}
+            {tripActive ? ` · Trip #${tripId} (${currentPos ? 'GPS connected' : 'Acquiring GPS…'})` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -326,11 +351,12 @@ export default function DriverDashboard() {
           {!tripActive ? (
             <button
               onClick={startTrip}
-              disabled={actionLoading}
-              className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
+              disabled={actionLoading || busUnavailable}
+              className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 cursor-pointer"
+              title={busUnavailable ? `Bus is ${assignedBus?.status || 'unassigned'}` : 'Start Trip'}
             >
               <Play className="w-3.5 h-3.5" />
-              Start Trip
+              {busUnavailable ? `Bus ${assignedBus?.status || 'Unassigned'}` : 'Start Trip'}
             </button>
           ) : (
             <button
@@ -352,6 +378,14 @@ export default function DriverDashboard() {
           </button>
         </div>
       </div>
+
+      {busUnavailable && !tripActive && (
+        <div className="px-5 py-3 rounded-2xl border bg-amber-50 border-amber-200 text-amber-900 text-sm font-semibold">
+          {!assignedBus
+            ? 'No bus is assigned to your account yet. Ask an Admin to assign a bus.'
+            : `Bus ${assignedBus.number} is currently marked as "${assignedBus.status}". Trips can only be started when the bus status is Active.`}
+        </div>
+      )}
 
       {msg && (
         <div className={`px-5 py-3 rounded-2xl border text-sm font-semibold ${
@@ -411,9 +445,9 @@ export default function DriverDashboard() {
           <BusMap
             buses={tripActive && currentPos ? [{
               id: tripId || 1,
-              bus_number: 'My Bus',
-              route_name: 'Active Route',
-              route_color: '#f59e0b',
+              bus_number: assignedBus?.number || 'My Bus',
+              route_name: assignedBus?.route_name || 'Active Route',
+              route_color: assignedBus?.route_color || '#f59e0b',
               current_lat: currentPos.lat,
               current_lng: currentPos.lng,
               current_speed: speed,
@@ -436,8 +470,38 @@ export default function DriverDashboard() {
           )}
         </div>
 
-        {/* QR Code + Boarding List */}
+        {/* Assigned Bus + QR Code + Boarding List */}
         <div className="lg:col-span-5 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Bus className="w-4 h-4 text-[#0B1437]" />
+                Assigned Bus &amp; Route
+              </h2>
+              {assignedBus && <StatusBadge status={assignedBus.status || 'active'} />}
+            </div>
+            {assignedBus ? (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                  <div className="text-slate-400 font-semibold uppercase text-[10px]">Bus Number</div>
+                  <div className="font-bold text-slate-900 text-sm mt-0.5">{assignedBus.number}</div>
+                </div>
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                  <div className="text-slate-400 font-semibold uppercase text-[10px]">Model &amp; Capacity</div>
+                  <div className="font-bold text-slate-900 text-sm mt-0.5">{assignedBus.model || 'Standard'} · {assignedBus.capacity ?? 45}</div>
+                </div>
+                <div className="col-span-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                  <div className="text-slate-400 font-semibold uppercase text-[10px]">Assigned Route</div>
+                  <div className="font-bold text-slate-900 text-sm mt-0.5">
+                    {assignedBus.route_name || 'No route assigned'} ({orderedStops.length} stops)
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-400 py-2">No bus assigned to your account.</p>
+            )}
+          </div>
+
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 text-center">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">

@@ -12,7 +12,10 @@ const ROUTE_COLORS = ['#0D9488', '#0B1437', '#F59E0B', '#6366F1', '#EF4444'];
 
 function timeAgo(ts?: string): string {
   if (!ts) return 'Never';
-  const diff = Math.floor((Date.now() - new Date(ts + (ts.endsWith('Z') ? '' : 'Z')).getTime()) / 1000);
+  const normalized = ts.endsWith('Z') || ts.includes('+') ? ts : `${ts}Z`;
+  const ms = new Date(normalized).getTime();
+  if (Number.isNaN(ms)) return 'Never';
+  const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;

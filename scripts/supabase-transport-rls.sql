@@ -92,7 +92,7 @@ create policy "buses_select_auth" on transport.buses
 
 drop policy if exists "buses_admin_write" on transport.buses;
 create policy "buses_admin_write" on transport.buses
-  for all to authenticated using (transport.current_role() = 'admin');
+  for all to authenticated using (transport.current_role() in ('admin', 'transport_head'));
 
 -- trips
 drop policy if exists "trips_select_auth" on transport.trips;
@@ -130,6 +130,10 @@ create policy "attendance_select_auth" on transport.attendance
 drop policy if exists "attendance_student_insert" on transport.attendance;
 create policy "attendance_student_insert" on transport.attendance
   for insert to authenticated with check (student_id = auth.uid());
+
+drop policy if exists "attendance_student_update" on transport.attendance;
+create policy "attendance_student_update" on transport.attendance
+  for update to authenticated using (student_id = auth.uid());
 
 -- alerts
 drop policy if exists "alerts_select_auth" on transport.alerts;

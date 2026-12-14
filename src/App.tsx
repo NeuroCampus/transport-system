@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import AdminPage from './pages/AdminPage';
 import DriverPage from './pages/DriverPage';
+import DriverHistoryPage from './pages/DriverHistoryPage';
 import StudentPage from './pages/StudentPage';
 import ParentPage from './pages/ParentPage';
 import ProfilePage from './pages/ProfilePage';
@@ -20,6 +21,7 @@ export default function App() {
             <Route path="/" element={<LoginPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/driver" element={<DriverPage />} />
+            <Route path="/driver/history" element={<DriverHistoryPage />} />
             <Route path="/student" element={<StudentPage />} />
             <Route path="/parent" element={<ParentPage />} />
             <Route path="/profile" element={<ProfilePage />} />

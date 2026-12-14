@@ -9,7 +9,7 @@ import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContai
 import {
   Bus, Users, MapPin, Bell, CheckCircle, XCircle,
   Shield, BatteryLow, Clock, RefreshCw, Download, Navigation,
-  Plus, Trash2, ArrowUp, ArrowDown, Search
+  Plus, Trash2, ArrowUp, ArrowDown, Search, Pencil
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -18,9 +18,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import {
-  fetchAdminStats, fetchBuses, fetchRoutesAndStops,
+  fetchAdminStats, fetchBuses, fetchRoutesAndStops, fetchDrivers,
   fetchAlerts, fetchAttendance, markAlertRead as apiMarkAlertRead,
-  createRoute, deleteRoute, createStop, updateStopOrder, deleteStop,
+  createRoute, updateRoute, deleteRoute, createStop, updateStop, updateStopOrder, deleteStop,
+  createBus, updateBus, deleteBus,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
@@ -28,6 +29,7 @@ import { toast } from 'sonner';
 let adminCache: {
   stats: any;
   buses: any[];
+  drivers: any[];
   routes: any[];
   stops: any[];
   alerts: any[];
@@ -58,7 +60,10 @@ type Tab = 'overview' | 'fleet' | 'routes' | 'alerts' | 'attendance';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
-  const diff = Math.floor((Date.now() - new Date(ts + (ts.endsWith('Z') ? '' : 'Z')).getTime()) / 1000);
+  const normalized = ts.endsWith('Z') || ts.includes('+') ? ts : `${ts}Z`;
+  const ms = new Date(normalized).getTime();
+  if (Number.isNaN(ms)) return 'Never';
+  const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;
@@ -73,6 +78,7 @@ export default function AdminDashboard() {
   const { user, authLoading } = useAuth();
   const [stats, setStats] = useState<any>(adminCache?.stats ?? null);
   const [buses, setBuses] = useState<any[]>(adminCache?.buses ?? []);
+  const [drivers, setDrivers] = useState<any[]>(adminCache?.drivers ?? []);
   const [routes, setRoutes] = useState<any[]>(adminCache?.routes ?? []);
   const [stops, setStops] = useState<any[]>(adminCache?.stops ?? []);
   const [alerts, setAlerts] = useState<any[]>(adminCache?.alerts ?? []);
@@ -97,6 +103,25 @@ export default function AdminDashboard() {
   const [savingRoute, setSavingRoute] = useState(false);
   const skipNextAutocompleteRef = useRef(false);
 
+  // Bus Add/Edit Dialog state
+  const [busDialogOpen, setBusDialogOpen] = useState(false);
+  const [editingBus, setEditingBus] = useState<any | null>(null);
+  const [busNumber, setBusNumber] = useState('');
+  const [busModel, setBusModel] = useState('Standard Bus');
+  const [busCapacity, setBusCapacity] = useState('45');
+  const [busDriverId, setBusDriverId] = useState<string>('none');
+  const [busRouteId, setBusRouteId] = useState<string>('none');
+  const [busStatus, setBusStatus] = useState<'active' | 'inactive' | 'maintenance'>('active');
+  const [savingBus, setSavingBus] = useState(false);
+
+  // Edit Route / Edit Stop Dialog state
+  const [editingRouteId, setEditingRouteId] = useState<number | null>(null);
+  const [editStopDialog, setEditStopDialog] = useState<any | null>(null);
+  const [editStopName, setEditStopName] = useState('');
+  const [editStopLat, setEditStopLat] = useState('');
+  const [editStopLng, setEditStopLng] = useState('');
+  const [editStopRadius, setEditStopRadius] = useState('100');
+
   useEffect(() => {
     if (authLoading) return;
     if (!user) { navigate('/'); return; }
@@ -107,9 +132,10 @@ export default function AdminDashboard() {
 
   const fetchAll = useCallback(async () => {
     if (!user) return;
-    const [statsData, busesData, routeData, alertsData, attData] = await Promise.all([
+    const [statsData, busesData, driversData, routeData, alertsData, attData] = await Promise.all([
       fetchAdminStats(),
       fetchBuses(),
+      fetchDrivers(),
       fetchRoutesAndStops(),
       fetchAlerts(),
       fetchAttendance(user),
@@ -117,6 +143,7 @@ export default function AdminDashboard() {
     adminCache = {
       stats: statsData,
       buses: busesData,
+      drivers: driversData,
       routes: routeData.routes || [],
       stops: routeData.stops || [],
       alerts: alertsData,
@@ -124,6 +151,7 @@ export default function AdminDashboard() {
     };
     setStats(statsData);
     setBuses(busesData);
+    setDrivers(driversData);
     setRoutes(routeData.routes || []);
     setStops(routeData.stops || []);
     setAlerts(alertsData);
@@ -178,22 +206,131 @@ export default function AdminDashboard() {
     .filter(s => String(s.route_id) === selectedRouteId)
     .sort((a, b) => (a.stop_order ?? 0) - (b.stop_order ?? 0));
 
+  const openAddBus = () => {
+    setEditingBus(null);
+    setBusNumber('');
+    setBusModel('Standard Bus');
+    setBusCapacity('45');
+    setBusDriverId('none');
+    setBusRouteId('none');
+    setBusStatus('active');
+    setBusDialogOpen(true);
+  };
+
+  const openEditBus = (b: any) => {
+    setEditingBus(b);
+    setBusNumber(b.number || '');
+    setBusModel(b.model || 'Standard Bus');
+    setBusCapacity(String(b.capacity ?? 45));
+    setBusDriverId(b.driver_id || 'none');
+    setBusRouteId(b.route_id ? String(b.route_id) : 'none');
+    setBusStatus(b.status || 'active');
+    setBusDialogOpen(true);
+  };
+
+  const handleSaveBus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!busNumber.trim()) return;
+    setSavingBus(true);
+    try {
+      const payload = {
+        number: busNumber.trim(),
+        model: busModel.trim() || 'Standard Bus',
+        capacity: parseInt(busCapacity, 10) || 45,
+        driver_id: busDriverId === 'none' ? null : busDriverId,
+        route_id: busRouteId === 'none' ? null : Number(busRouteId),
+        status: busStatus,
+      };
+      if (editingBus) {
+        await updateBus(editingBus.id, payload);
+        toast.success('Bus updated!');
+      } else {
+        await createBus(payload);
+        toast.success('Bus added!');
+      }
+      setBusDialogOpen(false);
+      await fetchAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save bus');
+    } finally {
+      setSavingBus(false);
+    }
+  };
+
+  const handleInlineBusUpdate = async (busId: number, patch: Parameters<typeof updateBus>[1], label: string) => {
+    try {
+      await updateBus(busId, patch);
+      await fetchAll();
+      toast.success(label);
+    } catch (err: any) {
+      toast.error(err?.message || 'Update failed');
+    }
+  };
+
+  const handleDeleteBus = async (busId: number) => {
+    try {
+      await deleteBus(busId);
+      await fetchAll();
+      toast.success('Bus deleted');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete bus');
+    }
+  };
+
   const handleCreateRoute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRouteName.trim()) return;
     setSavingRoute(true);
     try {
-      const created = await createRoute({ name: newRouteName.trim(), description: newRouteDesc.trim(), color: newRouteColor });
+      if (editingRouteId) {
+        await updateRoute(editingRouteId, { name: newRouteName.trim(), description: newRouteDesc.trim(), color: newRouteColor });
+        toast.success('Route updated!');
+      } else {
+        const created = await createRoute({ name: newRouteName.trim(), description: newRouteDesc.trim(), color: newRouteColor });
+        setSelectedRouteId(String(created.id));
+        toast.success('Route created!');
+      }
+      setEditingRouteId(null);
       setNewRouteName('');
       setNewRouteDesc('');
       setRouteDialogOpen(false);
       await fetchAll();
-      setSelectedRouteId(String(created.id));
-      toast.success('Route created!');
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to create route');
+      toast.error(err?.message || 'Failed to save route');
     } finally {
       setSavingRoute(false);
+    }
+  };
+
+  const openEditStop = (s: any) => {
+    setEditStopDialog(s);
+    setEditStopName(s.name || '');
+    setEditStopLat(String(s.lat ?? ''));
+    setEditStopLng(String(s.lng ?? ''));
+    setEditStopRadius(String(s.radius ?? 100));
+  };
+
+  const handleSaveEditStop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editStopDialog) return;
+    const latNum = parseFloat(editStopLat);
+    const lngNum = parseFloat(editStopLng);
+    if (!Number.isFinite(latNum) || latNum < -90 || latNum > 90 || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
+      toast.error('Invalid coordinates: Latitude must be -90 to 90, Longitude -180 to 180.');
+      return;
+    }
+    try {
+      await updateStop(editStopDialog.id, {
+        name: editStopName.trim(),
+        lat: latNum,
+        lng: lngNum,
+        radius: parseInt(editStopRadius, 10) || 100,
+      });
+      setEditStopDialog(null);
+      await fetchAll();
+      toast.success('Stop updated!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update stop');
     }
   };
 
@@ -618,35 +755,115 @@ export default function AdminDashboard() {
       {/* Fleet Tab */}
       {tab === 'fleet' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
+          <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Fleet Directory ({buses.length})</h2>
-              <p className="text-xs text-slate-500">Live bus assignments, driver telemetry, and battery health</p>
+              <p className="text-xs text-slate-500">Assign drivers &amp; routes directly or edit bus details</p>
             </div>
+            <button
+              type="button"
+              onClick={openAddBus}
+              className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Bus
+            </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200/80 bg-slate-50/70 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  <th className="px-6 py-3">Bus</th>
-                  <th className="px-6 py-3">Driver</th>
-                  <th className="px-6 py-3">Route</th>
-                  <th className="px-6 py-3">Tracking</th>
-                  <th className="px-6 py-3">Speed</th>
-                  <th className="px-6 py-3">Battery</th>
-                  <th className="px-6 py-3">Last Seen</th>
+                  <th className="px-5 py-3">Bus</th>
+                  <th className="px-5 py-3">Assigned Driver</th>
+                  <th className="px-5 py-3">Assigned Route</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3">Tracking</th>
+                  <th className="px-5 py-3">Last Seen</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {buses.map(b => (
                   <tr key={b.id} className="hover:bg-slate-50/80">
-                    <td className="px-6 py-3.5 font-bold text-slate-900">{b.number}</td>
-                    <td className="px-6 py-3.5 text-slate-600">{b.driver_name || 'Unassigned'}</td>
-                    <td className="px-6 py-3.5 text-slate-600">{b.route_name || 'Unassigned'}</td>
-                    <td className="px-6 py-3.5"><StatusBadge status={b.tracking_status || 'inactive'} /></td>
-                    <td className="px-6 py-3.5 text-slate-700 font-medium">{b.current_speed != null ? `${b.current_speed} km/h` : '—'}</td>
-                    <td className="px-6 py-3.5 text-slate-700 font-medium">{b.battery_level != null ? `${b.battery_level}%` : '—'}</td>
-                    <td className="px-6 py-3.5 text-slate-500 text-xs">{timeAgo(b.last_seen)}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-bold text-slate-900">{b.number}</div>
+                      <div className="text-[11px] text-slate-400">{b.model || 'Standard Bus'} · {b.capacity ?? 45} seats</div>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <Select
+                        value={b.driver_id || 'none'}
+                        onValueChange={(val) =>
+                          handleInlineBusUpdate(b.id, { driver_id: val === 'none' ? null : val }, 'Driver updated!')
+                        }
+                      >
+                        <SelectTrigger className="w-44 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                          <SelectValue placeholder="Unassigned" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-2xl bg-white border-slate-200">
+                          <SelectItem value="none">Unassigned</SelectItem>
+                          {drivers.map((d: any) => (
+                            <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <Select
+                        value={b.route_id ? String(b.route_id) : 'none'}
+                        onValueChange={(val) =>
+                          handleInlineBusUpdate(b.id, { route_id: val === 'none' ? null : Number(val) }, 'Route assigned!')
+                        }
+                      >
+                        <SelectTrigger className="w-48 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                          <SelectValue placeholder="Unassigned" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-2xl bg-white border-slate-200">
+                          <SelectItem value="none">Unassigned</SelectItem>
+                          {routes.map((r: any) => (
+                            <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <Select
+                        value={b.status || 'active'}
+                        onValueChange={(val) =>
+                          handleInlineBusUpdate(b.id, { status: val as 'active' | 'inactive' | 'maintenance' }, 'Bus status updated!')
+                        }
+                      >
+                        <SelectTrigger className="w-32 rounded-full border-slate-200 bg-slate-50 text-xs font-semibold">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-2xl bg-white border-slate-200">
+                          <SelectItem value="active">Active</SelectItem>
+                          <SelectItem value="maintenance">Maintenance</SelectItem>
+                          <SelectItem value="inactive">Inactive</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="px-5 py-3.5"><StatusBadge status={b.tracking_status || 'inactive'} /></td>
+                    <td className="px-5 py-3.5 text-slate-500 text-xs">{timeAgo(b.last_seen)}</td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditBus(b)}
+                          className="p-1.5 rounded-full text-slate-500 hover:text-[#0B1437] hover:bg-slate-100 cursor-pointer"
+                          title="Edit bus"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBus(b.id)}
+                          className="p-1.5 rounded-full text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                          title="Delete bus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -680,21 +897,45 @@ export default function AdminDashboard() {
               )}
               <button
                 type="button"
-                onClick={() => setRouteDialogOpen(true)}
+                onClick={() => {
+                  setEditingRouteId(null);
+                  setNewRouteName('');
+                  setNewRouteDesc('');
+                  setNewRouteColor('#0D9488');
+                  setRouteDialogOpen(true);
+                }}
                 className="bg-[#0B1437] text-white font-bold rounded-full px-4 py-2 text-xs hover:bg-[#111f54] flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Route
               </button>
               {selectedRouteId && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteRoute(Number(selectedRouteId))}
-                  className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete Route
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = routes.find((r: any) => String(r.id) === selectedRouteId);
+                      if (!current) return;
+                      setEditingRouteId(current.id);
+                      setNewRouteName(current.name || '');
+                      setNewRouteDesc(current.description || '');
+                      setNewRouteColor(current.color || '#0D9488');
+                      setRouteDialogOpen(true);
+                    }}
+                    className="bg-slate-100 text-slate-700 hover:bg-slate-200 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit Route
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRoute(Number(selectedRouteId))}
+                    className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3.5 py-2 text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Route
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -835,7 +1076,10 @@ export default function AdminDashboard() {
                         <button type="button" onClick={() => handleMoveStop(idx, 1)} disabled={idx === routeStops.length - 1} className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer">
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" onClick={() => handleDeleteStop(s.id)} className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer">
+                        <button type="button" onClick={() => openEditStop(s)} className="p-1 text-slate-500 hover:text-[#0B1437] cursor-pointer" title="Edit stop">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteStop(s.id)} className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer" title="Delete stop">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -956,13 +1200,13 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Create Route Radix Dialog */}
+      {/* Create / Edit Route Radix Dialog */}
       <Dialog open={routeDialogOpen} onOpenChange={setRouteDialogOpen}>
         <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-slate-900">Create New Bus Route</DialogTitle>
+            <DialogTitle className="text-slate-900">{editingRouteId ? 'Edit Bus Route' : 'Create New Bus Route'}</DialogTitle>
             <DialogDescription className="text-slate-500">
-              Define a new route, then add ordered pickup/drop stops on the map.
+              {editingRouteId ? 'Update route name, description, or map color.' : 'Define a new route, then add ordered pickup/drop stops on the map.'}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateRoute} className="space-y-4">
@@ -1001,7 +1245,141 @@ export default function AdminDashboard() {
               disabled={savingRoute}
               className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer"
             >
-              {savingRoute ? 'Creating...' : 'Create Route'}
+              {savingRoute ? 'Saving...' : editingRouteId ? 'Save Route' : 'Create Route'}
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add / Edit Bus Radix Dialog */}
+      <Dialog open={busDialogOpen} onOpenChange={setBusDialogOpen}>
+        <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">{editingBus ? 'Edit Bus & Assignment' : 'Add New Bus'}</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Configure bus details and assign a driver and route.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveBus} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Bus Number</label>
+              <input
+                type="text"
+                value={busNumber}
+                onChange={e => setBusNumber(e.target.value)}
+                placeholder="KA-01-F-1234"
+                required
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Model</label>
+                <input
+                  type="text"
+                  value={busModel}
+                  onChange={e => setBusModel(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Capacity</label>
+                <input
+                  type="number"
+                  value={busCapacity}
+                  onChange={e => setBusCapacity(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Assign Driver</label>
+              <Select value={busDriverId} onValueChange={setBusDriverId}>
+                <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
+                  <SelectValue placeholder="Unassigned" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="none">Unassigned</SelectItem>
+                  {drivers.map((d: any) => (
+                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Assign Route</label>
+              <Select value={busRouteId} onValueChange={setBusRouteId}>
+                <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
+                  <SelectValue placeholder="Unassigned" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="none">Unassigned</SelectItem>
+                  {routes.map((r: any) => (
+                    <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Status</label>
+              <Select value={busStatus} onValueChange={(v) => setBusStatus(v as 'active' | 'inactive' | 'maintenance')}>
+                <SelectTrigger className="w-full rounded-2xl border-slate-200 bg-slate-50 text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl bg-white border-slate-200">
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="maintenance">Maintenance</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <button
+              type="submit"
+              disabled={savingBus}
+              className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer"
+            >
+              {savingBus ? 'Saving...' : editingBus ? 'Save Changes' : 'Add Bus'}
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Stop Radix Dialog */}
+      <Dialog open={!!editStopDialog} onOpenChange={(o) => { if (!o) setEditStopDialog(null); }}>
+        <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">Edit Stop</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Update stop name, coordinates, or geofence radius.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditStop} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider block mb-1">Stop Name</label>
+              <input
+                type="text"
+                value={editStopName}
+                onChange={e => setEditStopName(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1">Latitude</label>
+                <input type="number" step="any" value={editStopLat} onChange={e => setEditStopLat(e.target.value)} required className="w-full px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1">Longitude</label>
+                <input type="number" step="any" value={editStopLng} onChange={e => setEditStopLng(e.target.value)} required className="w-full px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1">Radius (m)</label>
+                <input type="number" value={editStopRadius} onChange={e => setEditStopRadius(e.target.value)} className="w-full px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm" />
+              </div>
+            </div>
+            <button type="submit" className="w-full bg-[#0B1437] text-white font-bold rounded-full py-2.5 text-sm hover:bg-[#111f54] cursor-pointer">
+              Save Stop
             </button>
           </form>
         </DialogContent>

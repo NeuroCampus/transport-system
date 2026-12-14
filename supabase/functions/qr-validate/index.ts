@@ -62,6 +62,7 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
+    const action: 'checkin' | 'checkout' = body.action === 'checkout' ? 'checkout' : 'checkin';
     let tripId = body.trip_id;
     let token = body.token;
 
@@ -92,10 +93,32 @@ Deno.serve(async (req) => {
 
     const { data: existing } = await db
       .from('attendance')
-      .select('id')
+      .select('id, checkout_time')
       .eq('trip_id', tripId)
       .eq('student_id', user.id)
       .maybeSingle();
+
+    if (action === 'checkout') {
+      if (!existing) {
+        return new Response(JSON.stringify({ error: 'You are not checked in for this trip yet.' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      if (existing.checkout_time) {
+        return new Response(JSON.stringify({ error: 'Already checked out for this trip' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      const { error } = await db
+        .from('attendance')
+        .update({ checkout_time: new Date().toISOString() })
+        .eq('id', existing.id);
+
+      if (error) {
+        return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      return new Response(JSON.stringify({ success: true, action: 'checkout', message: 'Checked out successfully!' }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     if (existing) {
       return new Response(JSON.stringify({ error: 'Already checked in for this trip' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -111,7 +134,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    return new Response(JSON.stringify({ success: true, message: 'Checked in successfully!' }), {
+    return new Response(JSON.stringify({ success: true, action: 'checkin', message: 'Checked in successfully!' }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

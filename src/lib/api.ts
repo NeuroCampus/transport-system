@@ -87,8 +87,81 @@ export async function createRoute(data: { name: string; description?: string; co
   return created;
 }
 
+export async function updateRoute(routeId: number, data: { name: string; description?: string | null; color?: string }) {
+  const { error } = await supabase
+    .from('routes')
+    .update({ name: data.name, description: data.description ?? null, color: data.color || '#0D9488' })
+    .eq('id', routeId);
+  if (error) throw new Error(error.message);
+}
+
 export async function deleteRoute(routeId: number) {
   const { error } = await supabase.from('routes').delete().eq('id', routeId);
+  if (error) throw new Error(error.message);
+}
+
+export async function updateStop(
+  stopId: number,
+  data: { name: string; lat: number; lng: number; radius?: number }
+) {
+  const { error } = await supabase
+    .from('stops')
+    .update({ name: data.name, lat: data.lat, lng: data.lng, radius: data.radius ?? 100 })
+    .eq('id', stopId);
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchDrivers() {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, name, phone')
+    .eq('role', 'driver')
+    .order('name');
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function createBus(data: {
+  number: string;
+  model?: string;
+  capacity?: number;
+  driver_id?: string | null;
+  route_id?: number | null;
+  status?: 'active' | 'inactive' | 'maintenance';
+}) {
+  const { data: created, error } = await supabase
+    .from('buses')
+    .insert({
+      number: data.number,
+      model: data.model || 'Standard Bus',
+      capacity: data.capacity || 45,
+      driver_id: data.driver_id || null,
+      route_id: data.route_id || null,
+      status: data.status || 'active',
+    })
+    .select('id')
+    .single();
+  if (error) throw new Error(error.message);
+  return created;
+}
+
+export async function updateBus(
+  busId: number,
+  data: Partial<{
+    number: string;
+    model: string;
+    capacity: number;
+    driver_id: string | null;
+    route_id: number | null;
+    status: 'active' | 'inactive' | 'maintenance';
+  }>
+) {
+  const { error } = await supabase.from('buses').update(data).eq('id', busId);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteBus(busId: number) {
+  const { error } = await supabase.from('buses').delete().eq('id', busId);
   if (error) throw new Error(error.message);
 }
 
@@ -203,6 +276,9 @@ export async function startDriverTrip(driverId: string) {
     .maybeSingle();
 
   if (!bus) throw new Error('No bus assigned to you');
+  if (bus.status && bus.status !== 'active') {
+    throw new Error(`Bus ${bus.number} is currently ${bus.status} and cannot start a trip.`);
+  }
 
   const { data: trip, error } = await supabase
     .from('trips')
@@ -499,14 +575,19 @@ export async function generateQrCode() {
   return data as { trip_id: number; qr_data: string; token: string; expires_in: number };
 }
 
-export async function validateQrCode(payload: { qr_data?: string; trip_id?: number; token?: string }) {
+export async function validateQrCode(payload: {
+  qr_data?: string;
+  trip_id?: number;
+  token?: string;
+  action?: 'checkin' | 'checkout';
+}) {
   const { data, error } = await supabase.functions.invoke('qr-validate', {
     method: 'POST',
     body: payload,
   });
   if (error) throw new Error(error.message || 'QR validation failed');
   if (data?.error) throw new Error(data.error);
-  return data as { success: boolean; message: string };
+  return data as { success: boolean; action?: 'checkin' | 'checkout'; message: string };
 }
 
 export async function fetchAdminStats() {
@@ -684,5 +765,15 @@ export async function updateLinkedParent(parentId: string, data: { name: string;
     .from('profiles')
     .update({ name: data.name, phone: data.phone ?? null })
     .eq('id', parentId);
+  if (error) throw new Error(error.message);
+}
+
+export async function checkOutAttendance(attendanceId: number, studentId: string) {
+  const { error } = await supabase
+    .from('attendance')
+    .update({ checkout_time: new Date().toISOString() })
+    .eq('id', attendanceId)
+    .eq('student_id', studentId);
+
   if (error) throw new Error(error.message);
 }

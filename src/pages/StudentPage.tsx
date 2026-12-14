@@ -13,14 +13,17 @@ import {
 } from 'lucide-react';
 import {
   fetchBuses, fetchRoutesAndStops, fetchAttendance,
-  validateQrCode, markManualAttendance,
+  validateQrCode,
 } from '@/src/lib/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { toast } from 'sonner';
 
 function timeAgo(ts: string | null): string {
   if (!ts) return 'Never';
-  const diff = Math.floor((Date.now() - new Date(ts + (ts.endsWith('Z') ? '' : 'Z')).getTime()) / 1000);
+  const normalized = ts.endsWith('Z') || ts.includes('+') ? ts : `${ts}Z`;
+  const ms = new Date(normalized).getTime();
+  if (Number.isNaN(ms)) return 'Never';
+  const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;
@@ -40,6 +43,7 @@ export default function StudentDashboard() {
   const [liveAlert, setLiveAlert] = useState<{ title: string; message: string } | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanMode, setScanMode] = useState<'checkin' | 'checkout'>('checkin');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<'success' | 'error' | null>(null);
   const [scanMsg, setScanMsg] = useState('');
@@ -102,7 +106,8 @@ export default function StudentDashboard() {
     setRefreshing(false);
   };
 
-  const openScanner = () => {
+  const openScanner = (mode: 'checkin' | 'checkout' = 'checkin') => {
+    setScanMode(mode);
     setScanResult(null);
     setScanMsg('');
     setScannerOpen(true);
@@ -123,17 +128,18 @@ export default function StudentDashboard() {
 
   const handleQrScanned = async (qrDataStr: string) => {
     setCheckingIn(true);
+    const currentMode = scanModeRef.current;
     try {
-      const data = await validateQrCode({ qr_data: qrDataStr });
+      const data = await validateQrCode({ qr_data: qrDataStr, action: currentMode });
       setScanResult('success');
-      setScanMsg(data.message || 'Checked in!');
+      setScanMsg(data.message || (currentMode === 'checkout' ? 'Checked out!' : 'Checked in!'));
       await fetchData();
       setTimeout(() => closeScanner(), 2500);
     } catch (err: any) {
-      const msg = err?.message || 'Check-in failed. Try again.';
-      if (msg.toLowerCase().includes('already checked in')) {
+      const msg = err?.message || 'Scan failed. Try again.';
+      if (msg.toLowerCase().includes('already checked')) {
         setScanResult('success');
-        setScanMsg('Already checked in for this trip ✓');
+        setScanMsg(msg);
         setTimeout(() => closeScanner(), 2500);
       } else {
         setScanResult('error');
@@ -186,21 +192,8 @@ export default function StudentDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scannerOpen]);
 
-  const handleCheckIn = async (tripId: number) => {
-    if (!user) return;
-    setCheckingIn(true);
-    setCheckInMsg('');
-    try {
-      await markManualAttendance(user.id, tripId);
-      setCheckInMsg('Checked in successfully!');
-      await fetchData();
-    } catch (err: any) {
-      setCheckInMsg(err?.message || 'Check-in failed');
-    } finally {
-      setCheckingIn(false);
-      setTimeout(() => setCheckInMsg(''), 3000);
-    }
-  };
+  const scanModeRef = useRef(scanMode);
+  scanModeRef.current = scanMode;
 
   if (authLoading || loading || !user) {
     return (
@@ -230,7 +223,7 @@ export default function StudentDashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={openScanner}
+            onClick={() => openScanner('checkin')}
             className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2.5 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
@@ -333,33 +326,60 @@ export default function StudentDashboard() {
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
             <h2 className="text-base font-bold text-slate-900 mb-3">Active Buses</h2>
             <div className="space-y-3 max-h-60 overflow-y-auto">
-              {activeBuses.map(b => (
-                <div
-                  key={b.id}
-                  onClick={() => setFocusBusId(b.id)}
-                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0B1437]/40 transition-all cursor-pointer flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-slate-900">{b.number}</span>
-                      <StatusBadge status={b.tracking_status || 'connected'} />
-                    </div>
-                    <div className="text-xs text-slate-500 mt-0.5">{b.route_name} · {b.current_speed ?? 0} km/h</div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-1">
-                      <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {timeAgo(b.last_seen)}</span>
-                      <span className="flex items-center gap-1"><Battery className="w-3 h-3" /> {b.battery_level ?? 100}%</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); handleCheckIn(b.active_trip_id); }}
-                    disabled={checkingIn}
-                    className="bg-[#0B1437] text-white font-bold rounded-full px-3.5 py-1.5 text-xs hover:bg-[#111f54] shrink-0 cursor-pointer"
+              {activeBuses.map(b => {
+                const tripAtt = attendance.find((a: any) => a.trip_id === b.active_trip_id);
+                const isCheckedIn = Boolean(tripAtt && !tripAtt.checkout_time);
+                const isCheckedOut = Boolean(tripAtt && tripAtt.checkout_time);
+
+                return (
+                  <div
+                    key={b.id}
+                    onClick={() => setFocusBusId(b.id)}
+                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0B1437]/40 transition-all cursor-pointer flex items-center justify-between gap-3"
                   >
-                    Check In
-                  </button>
-                </div>
-              ))}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900">{b.number}</span>
+                        <StatusBadge status={b.tracking_status || 'connected'} />
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">{b.route_name} · {b.current_speed ?? 0} km/h</div>
+                      <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-1">
+                        <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {timeAgo(b.last_seen)}</span>
+                        <span className="flex items-center gap-1"><Battery className="w-3 h-3" /> {b.battery_level ?? 100}%</span>
+                      </div>
+                    </div>
+
+                    {isCheckedOut ? (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                        Checked Out ✓
+                      </span>
+                    ) : isCheckedIn ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Checked In ✓
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); openScanner('checkout'); }}
+                          disabled={checkingIn}
+                          className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-full px-3 py-1.5 text-xs shrink-0 cursor-pointer"
+                        >
+                          Check Out
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openScanner('checkin'); }}
+                        disabled={checkingIn}
+                        className="bg-[#0B1437] text-white font-bold rounded-full px-3.5 py-1.5 text-xs hover:bg-[#111f54] shrink-0 cursor-pointer"
+                      >
+                        Check In
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
               {activeBuses.length === 0 && (
                 <p className="text-sm text-slate-400 text-center py-6">No active buses right now.</p>
               )}
@@ -378,9 +398,18 @@ export default function StudentDashboard() {
                       <div className="text-[11px] text-slate-500">{a.route_name || 'Route'}</div>
                     </div>
                   </div>
-                  <span className="text-[11px] text-slate-500">
-                    {new Date(a.boarding_time).toLocaleString()}
-                  </span>
+                  <div className="text-right">
+                    <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border mb-0.5 ${
+                      a.checkout_time
+                        ? 'bg-slate-100 text-slate-600 border-slate-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                      {a.checkout_time ? 'Checked Out' : 'Checked In'}
+                    </span>
+                    <div className="text-[11px] text-slate-500">
+                      {new Date(a.boarding_time).toLocaleString()}
+                    </div>
+                  </div>
                 </div>
               ))}
               {attendance.length === 0 && (
@@ -395,9 +424,11 @@ export default function StudentDashboard() {
       <Dialog open={scannerOpen} onOpenChange={(open) => { if (!open) closeScanner(); }}>
         <DialogContent className="rounded-3xl bg-white border-slate-200 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-slate-900">Scan Driver QR Code</DialogTitle>
+            <DialogTitle className="text-slate-900">
+              {scanMode === 'checkout' ? 'Scan Driver QR to Check Out' : 'Scan Driver QR to Check In'}
+            </DialogTitle>
             <DialogDescription className="text-slate-500">
-              Point your camera at the bus driver&apos;s boarding QR code.
+              Point your camera at the bus driver&apos;s boarding QR code to {scanMode === 'checkout' ? 'check out' : 'check in'}.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Bus, Bell, Users, Navigation, QrCode,
-  User, LogOut, X, MapPin
+  User, LogOut, X, MapPin, Clock
 } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -41,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, unreadAlerts = 0, isOpen
     ],
     driver: [
       { path: '/driver', name: 'Driver Console', icon: Navigation },
+      { path: '/driver/history', name: 'Trip History', icon: Clock },
       { path: '/profile', name: 'Account & Security', icon: User },
     ],
     student: [
