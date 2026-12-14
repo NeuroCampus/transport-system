@@ -573,72 +573,72 @@ export default function AdminDashboard() {
 
   return (
     <AppShell user={user} unreadAlerts={stats?.unreadAlerts ?? 0}>
-      {/* Hero Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300 mb-1">
-            Fleet Operations &amp; Telemetry
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Welcome back, {user.name}!
-          </h1>
-          <p className="text-sm text-slate-300 mt-1">
-            {stats?.activeBuses ?? 0} of {stats?.totalBuses ?? 0} buses currently active across {stats?.totalRoutes ?? 0} campus routes
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setSearchParams({ tab: 'alerts' })}
-            className="bg-white/10 text-white border border-white/20 hover:bg-white/20 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer"
-          >
-            Alerts ({stats?.unreadAlerts ?? 0})
-          </button>
-          <button
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh Live
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Active Buses"
-          value={`${stats?.activeBuses ?? 0} / ${stats?.totalBuses ?? 0}`}
-          subtitle={`${stats?.totalDrivers ?? 0} drivers assigned`}
-          variant="primary"
-          icon={<Bus className="w-4 h-4 text-[#0B1437]" />}
-        />
-        <StatCard
-          title="Today's Boardings"
-          value={stats?.todayAttendance ?? 0}
-          subtitle={`${stats?.totalStudents ?? 0} registered students`}
-          variant="secondary"
-          icon={<Users className="w-4 h-4 text-indigo-900" />}
-        />
-        <StatCard
-          title="Active Routes"
-          value={stats?.totalRoutes ?? 0}
-          subtitle={`${stops.length} mapped bus stops`}
-          variant="accent"
-          icon={<Navigation className="w-4 h-4 text-sky-900" />}
-        />
-        <StatCard
-          title="Unread Alerts"
-          value={stats?.unreadAlerts ?? 0}
-          subtitle={`${stats?.criticalAlerts ?? 0} critical SOS / battery`}
-          variant={stats?.criticalAlerts > 0 ? 'danger' : 'muted'}
-          icon={<Bell className="w-4 h-4 text-slate-800" />}
-        />
-      </div>
-
       {/* Overview */}
       {tab === 'overview' && (
         <div className="space-y-6">
+          {/* Hero Banner */}
+          <div className="rounded-3xl bg-gradient-to-r from-[#0B1437] to-[#082925] text-white p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300 mb-1">
+                Fleet Operations &amp; Telemetry
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Welcome back, {user.name}!
+              </h1>
+              <p className="text-sm text-slate-300 mt-1">
+                {stats?.activeBuses ?? 0} of {stats?.totalBuses ?? 0} buses currently active across {stats?.totalRoutes ?? 0} campus routes
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => setSearchParams({ tab: 'alerts' })}
+                className="bg-white/10 text-white border border-white/20 hover:bg-white/20 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer"
+              >
+                Alerts ({stats?.unreadAlerts ?? 0})
+              </button>
+              <button
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="bg-emerald-400 text-teal-950 font-bold rounded-full px-5 py-2 text-xs hover:bg-emerald-300 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                Refresh Live
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Stat Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Active Buses"
+              value={`${stats?.activeBuses ?? 0} / ${stats?.totalBuses ?? 0}`}
+              subtitle={`${stats?.totalDrivers ?? 0} drivers assigned`}
+              variant="primary"
+              icon={<Bus className="w-4 h-4 text-[#0B1437]" />}
+            />
+            <StatCard
+              title="Today's Boardings"
+              value={stats?.todayAttendance ?? 0}
+              subtitle={`${stats?.totalStudents ?? 0} registered students`}
+              variant="secondary"
+              icon={<Users className="w-4 h-4 text-indigo-900" />}
+            />
+            <StatCard
+              title="Active Routes"
+              value={stats?.totalRoutes ?? 0}
+              subtitle={`${stops.length} mapped bus stops`}
+              variant="accent"
+              icon={<Navigation className="w-4 h-4 text-sky-900" />}
+            />
+            <StatCard
+              title="Unread Alerts"
+              value={stats?.unreadAlerts ?? 0}
+              subtitle={`${stats?.criticalAlerts ?? 0} critical SOS / battery`}
+              variant={stats?.criticalAlerts > 0 ? 'danger' : 'muted'}
+              icon={<Bell className="w-4 h-4 text-slate-800" />}
+            />
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
